@@ -315,6 +315,8 @@ void RenderFillLayer::update(gfx::ShaderRegistry& shaders,
                     return false;
             }
 
+            // An old tile list would keep old layouts of the other tiles alive.
+            drawable.setRenderTile(renderTilesOwner, &tile);
             return true;
         };
         if (updateTile(renderPass, tileID, std::move(updateExisting))) {

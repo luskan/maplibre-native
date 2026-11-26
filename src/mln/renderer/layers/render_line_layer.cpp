@@ -367,6 +367,8 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
                 if (drawable.getTexture(idLineTrafficAtlasTexture) != atlas) return false;
             }
 #endif
+            // An old tile list would keep old layouts of the other tiles alive.
+            drawable.setRenderTile(renderTilesOwner, &tile);
             return true;
         };
         if (updateTile(renderPass, tileID, std::move(updateExisting))) {

@@ -252,6 +252,8 @@ void RenderHeatmapLayer::update(gfx::ShaderRegistry& shaders,
                 // This drawable was produced on a previous style/bucket, and should not be updated.
                 return false;
             }
+            // An old tile list would keep old layouts of the other tiles alive.
+            drawable.setRenderTile(renderTilesOwner, &tile);
             return true;
         };
 
