@@ -1,5 +1,6 @@
 #pragma once
 #include <mln/renderer/bucket.hpp>
+#include <mln/renderer/feature_range_table.hpp>
 #include <mln/renderer/paint_property_binder.hpp>
 #include <mln/tile/geometry_tile_data.hpp>
 #include <mln/gfx/vertex_buffer.hpp>
@@ -35,6 +36,8 @@ public:
                     const PatternLayerMap&,
                     std::size_t,
                     const CanonicalTileID&) override;
+
+    void layoutDone() override;
 
     bool hasData() const override;
 
@@ -94,6 +97,9 @@ public:
     const std::shared_ptr<VertexVector> sharedVertices = std::make_shared<VertexVector>();
     VertexVector& vertices = *sharedVertices;
     std::shared_ptr<gfx::VertexVector<float>> pathDistances;
+    // One traffic code per vertex. It exists only while some range has a non zero code, it is never resized.
+    std::shared_ptr<gfx::VertexVector<float>> trafficCodes;
+    FeatureRangeTable trafficRanges;
 
     using TriangleIndexVector = gfx::IndexVector<gfx::Triangles>;
     const std::shared_ptr<TriangleIndexVector> sharedTriangles = std::make_shared<TriangleIndexVector>();
@@ -114,9 +120,14 @@ public:
 
 private:
     void addGeometry(const GeometryCoordinates&, const GeometryTileFeature&, const CanonicalTileID&);
+    bool updateTrafficCodes(const FeatureStates&, FeatureStateUpdate);
 
     const float zoom;
     const uint32_t overscaling;
+    // 0 none, 1 traffic profile, 2 hidden under a traffic profile (codes are stored negated).
+    uint8_t trafficRole = 0;
+    uint32_t trafficVertexCount = 0;
+    uint32_t trafficNonZeroRanges = 0;
     std::vector<Point<double>> roadGuards;
     std::string roadGuardKey;
     CanonicalTileID roadGuardTile{0, 0, 0};

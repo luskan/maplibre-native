@@ -46,6 +46,11 @@ struct LineSortKey : DataDrivenLayoutProperty<float> {
     static float defaultValue() { return 0.f; }
 };
 
+struct LineTrafficRole : LayoutProperty<float> {
+    static constexpr const char *name() { return "line-traffic-role"; }
+    static float defaultValue() { return 0.f; }
+};
+
 struct LineBlur : DataDrivenPaintProperty<float, attributes::blur, uniforms::blur> {
     static float defaultValue() { return 0.f; }
 };
@@ -132,7 +137,8 @@ class LineLayoutProperties : public Properties<
     LineMiterLimit,
     LineRoadComposite,
     LineRoundLimit,
-    LineSortKey
+    LineSortKey,
+    LineTrafficRole
 > {};
 
 class LinePaintProperties : public Properties<

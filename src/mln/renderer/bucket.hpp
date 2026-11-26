@@ -44,6 +44,9 @@ public:
                             std::size_t,
                             const CanonicalTileID&) {}
 
+    // PatternLayout calls it on the worker after all features are added.
+    virtual void layoutDone() {}
+
     virtual void update(const FeatureStates&,
                         const GeometryTileLayer&,
                         const std::string&,

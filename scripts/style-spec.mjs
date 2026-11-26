@@ -7,6 +7,10 @@ modifiedReferenceSpec.layout_line['line-road-composite'] = {
   type: 'boolean', default: false, 'property-type': 'data-constant',
   doc: 'Render an opaque road profile with a tile protection field on OpenGL.'
 };
+modifiedReferenceSpec.layout_line['line-traffic-role'] = {
+  type: 'number', default: 0, minimum: 0, maximum: 2, 'property-type': 'data-constant',
+  doc: 'Use of the per vertex traffic code on OpenGL. 0 none, 1 draws the traffic profile, 2 hides the line under a traffic profile.'
+};
 modifiedReferenceSpec.paint_line['line-road-fill-width'] = {
   ...referenceSpec.paint_line['line-width'], default: 0,
   doc: 'Inner width of the composite road profile in logical pixels.'

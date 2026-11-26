@@ -1,6 +1,7 @@
 #include <mln/renderer/buckets/line_bucket.hpp>
 #include <mln/renderer/buckets/line_road_length.hpp>
 #include <mln/renderer/bucket_parameters.hpp>
+#include <mln/renderer/line_traffic_code.hpp>
 #include <mln/style/layers/line_layer_impl.hpp>
 #include <mln/util/math.hpp>
 #include <mln/util/constants.hpp>
@@ -11,6 +12,8 @@
 #include <cmath>
 #include <rapidjson/document.h>
 #include <mutex>
+#include <charconv>
+#include <vector>
 
 namespace mln {
 
@@ -25,6 +28,11 @@ LineBucket::LineBucket(LineBucket::PossiblyEvaluatedLayoutProperties layout_,
     : layout(std::move(layout_)),
       zoom(zoom_),
       overscaling(overscaling_) {
+#if MLN_RENDER_BACKEND_OPENGL
+    const float role = layout.get<LineTrafficRole>();
+    trafficRole = role == 1.f ? 1 : role == 2.f ? 2 : 0;
+    if (trafficRole == 1) pathDistances = std::make_shared<gfx::VertexVector<float>>();
+#endif
     for (const auto& pair : layerPaintProperties) {
 #if MLN_RENDER_BACKEND_OPENGL
         if (!pathDistances && getEvaluated<LineLayerProperties>(pair.second).get<LineTrafficMarker>().constantOr(1.f) != 0)
@@ -99,6 +107,13 @@ void LineBucket::addFeature(const GeometryTileFeature& feature,
     auto const vertexStart = vertices.elements();
     for (auto& line : geometryCollection) {
         addGeometry(line, feature, canonical);
+    }
+    if (trafficRole != 0 && vertices.elements() > vertexStart) {
+        const auto id = feature.getID();
+        if (id.is<uint64_t>()) {
+            trafficRanges.add(
+                id.get<uint64_t>(), static_cast<uint32_t>(vertexStart), static_cast<uint32_t>(vertices.elements()));
+        }
     }
     LineRoadLengthFeature profile(feature, geometryCollection, vertices, vertexStart, vertices.elements());
     auto const& paintFeature = layout.get<LineRoadComposite>() ? static_cast<GeometryTileFeature const&>(profile) : feature;
@@ -266,6 +281,25 @@ float get(const LinePaintProperties::PossiblyEvaluated& evaluated,
         return *it->second.statistics<Property>().max();
     }
 }
+
+// Only the canonical decimal form matches, as with the string ids of the paint binders.
+std::optional<uint64_t> numericFeatureId(const std::string& id) {
+    if (id.empty() || (id.size() > 1 && id[0] == '0')) return std::nullopt;
+    uint64_t value = 0;
+    const char* end = id.data() + id.size();
+    const auto [last, error] = std::from_chars(id.data(), end, value);
+    if (error != std::errc{} || last != end) return std::nullopt;
+    return value;
+}
+
+float trafficCodeOf(const FeatureState& state) {
+    static const std::string key{lineTrafficCodeStateKey};
+    const auto entry = state.find(key);
+    if (entry == state.end()) return 0.f;
+    // Codes are small non negative integers, the sign belongs to the bucket role.
+    const auto code = numericValue<double>(entry->second);
+    return code && *code >= 0 && *code < 16777216.0 ? static_cast<float>(*code) : 0.f;
+}
 } // namespace
 
 float LineBucket::getQueryRadius(const RenderLayer& layer) const {
@@ -290,6 +324,82 @@ void LineBucket::update(const FeatureStates& states,
     if (it != paintPropertyBinders.end() && it->second.updateVertexVectors(states, layer, imagePositions, update)) {
         uploaded = false;
     }
+    if (updateTrafficCodes(states, update)) {
+        uploaded = false;
+    }
+}
+
+void LineBucket::layoutDone() {
+    trafficRanges.finish();
+    trafficVertexCount = static_cast<uint32_t>(vertices.elements());
+}
+
+// Reads only the range table, never the layout vertices, so those can be freed after upload.
+bool LineBucket::updateTrafficCodes(const FeatureStates& states, FeatureStateUpdate update) {
+    if (trafficRanges.empty() || trafficVertexCount == 0 || (!trafficCodes && states.empty())) {
+        return false;
+    }
+    const bool snapshot = update == FeatureStateUpdate::Snapshot;
+    const auto entries = trafficRanges.all();
+    gfx::VertexUpdateRange modified;
+    bool created = false;
+    const auto write = [&](const FeatureRangeTable::Entry& entry, float code) {
+        const float value = code == 0.f ? 0.f : (trafficRole == 2 ? -code : code);
+        const float current = trafficCodes ? trafficCodes->data()[entry.start] : 0.f;
+        if (value == current) return;
+        if (!trafficCodes) {
+            trafficCodes = std::make_shared<gfx::VertexVector<float>>();
+            trafficCodes->extend(trafficVertexCount, 0.f);
+            created = true;
+        }
+        // Writes go through data() as in the paint binders, at() would force a full upload.
+        auto* data = const_cast<float*>(trafficCodes->data());
+        std::fill(data + entry.start, data + entry.end, value);
+        if (current == 0.f) {
+            ++trafficNonZeroRanges;
+        } else if (value == 0.f) {
+            --trafficNonZeroRanges;
+        }
+        modified.include(entry.start, entry.end);
+    };
+
+    if (entries.size() <= states.size()) {
+        for (std::size_t i = 0; i < entries.size();) {
+            std::size_t next = i + 1;
+            while (next < entries.size() && entries[next].id == entries[i].id) ++next;
+            const auto state = states.find(util::toString(entries[i].id));
+            if (state != states.end() || snapshot) {
+                const float code = state != states.end() ? trafficCodeOf(state->second) : 0.f;
+                for (; i < next; ++i) write(entries[i], code);
+            }
+            i = next;
+        }
+    } else {
+        // A snapshot resets every range with a code whose id is not in the states.
+        std::vector<bool> seen(snapshot && trafficNonZeroRanges > 0 ? entries.size() : 0);
+        for (const auto& [id, state] : states) {
+            const auto number = numericFeatureId(id);
+            if (!number) continue;
+            const float code = trafficCodeOf(state);
+            for (const auto& entry : trafficRanges.find(*number)) {
+                write(entry, code);
+                if (!seen.empty()) seen[&entry - entries.data()] = true;
+            }
+        }
+        for (std::size_t i = 0; i < seen.size(); ++i) {
+            if (!seen[i]) write(entries[i], 0.f);
+        }
+    }
+
+    if (modified.empty()) return false;
+    if (trafficNonZeroRanges == 0) {
+        trafficCodes.reset();
+    } else if (created) {
+        trafficCodes->updateModified();
+    } else {
+        trafficCodes->updateModifiedRange(modified.begin * sizeof(float), modified.end * sizeof(float));
+    }
+    return true;
 }
 
 } // namespace mln

@@ -154,6 +154,21 @@ void LineLayer::setLineSortKey(const PropertyValue<float>& value) {
     baseImpl = std::move(impl_);
     observer->onLayerChanged(*this);
 }
+PropertyValue<float> LineLayer::getDefaultLineTrafficRole() {
+    return LineTrafficRole::defaultValue();
+}
+
+const PropertyValue<float>& LineLayer::getLineTrafficRole() const {
+    return impl().layout.get<LineTrafficRole>();
+}
+
+void LineLayer::setLineTrafficRole(const PropertyValue<float>& value) {
+    if (value == getLineTrafficRole()) return;
+    auto impl_ = mutableImpl();
+    impl_->layout.get<LineTrafficRole>() = value;
+    baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
+}
 
 // Paint properties
 
@@ -722,6 +737,7 @@ enum class Property : uint8_t {
     LineRoadComposite,
     LineRoundLimit,
     LineSortKey,
+    LineTrafficRole,
 };
 
 template <typename T>
@@ -773,7 +789,8 @@ constexpr const auto layerProperties = mapbox::eternal::hash_map<mapbox::eternal
      {"line-miter-limit", toUint8(Property::LineMiterLimit)},
      {"line-road-composite", toUint8(Property::LineRoadComposite)},
      {"line-round-limit", toUint8(Property::LineRoundLimit)},
-     {"line-sort-key", toUint8(Property::LineSortKey)}});
+     {"line-sort-key", toUint8(Property::LineSortKey)},
+     {"line-traffic-role", toUint8(Property::LineTrafficRole)}});
 
 StyleProperty getLayerProperty(const LineLayer& layer, Property property) {
     switch (property) {
@@ -865,6 +882,8 @@ StyleProperty getLayerProperty(const LineLayer& layer, Property property) {
             return makeStyleProperty(layer.getLineRoundLimit());
         case Property::LineSortKey:
             return makeStyleProperty(layer.getLineSortKey());
+        case Property::LineTrafficRole:
+            return makeStyleProperty(layer.getLineTrafficRole());
     }
     return {};
 }
@@ -1016,7 +1035,7 @@ std::optional<Error> LineLayer::setPropertyInternal(const std::string& name, con
         return std::nullopt;
     }
     if (property == Property::LineRoadGuardWidth || property == Property::LineMiterLimit ||
-        property == Property::LineRoundLimit) {
+        property == Property::LineRoundLimit || property == Property::LineTrafficRole) {
         Error error;
         const auto& typedValue = convert<PropertyValue<float>>(value, error, false, false);
         if (!typedValue) {
@@ -1035,6 +1054,11 @@ std::optional<Error> LineLayer::setPropertyInternal(const std::string& name, con
 
         if (property == Property::LineRoundLimit) {
             setLineRoundLimit(*typedValue);
+            return std::nullopt;
+        }
+
+        if (property == Property::LineTrafficRole) {
+            setLineTrafficRole(*typedValue);
             return std::nullopt;
         }
     }

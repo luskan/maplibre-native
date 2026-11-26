@@ -48,6 +48,10 @@ public:
     const PropertyValue<float>& getLineSortKey() const;
     void setLineSortKey(const PropertyValue<float>&);
 
+    static PropertyValue<float> getDefaultLineTrafficRole();
+    const PropertyValue<float>& getLineTrafficRole() const;
+    void setLineTrafficRole(const PropertyValue<float>&);
+
     // Paint properties
 
     static PropertyValue<float> getDefaultLineBlur();
