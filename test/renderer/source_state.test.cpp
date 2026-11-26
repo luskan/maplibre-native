@@ -6,8 +6,13 @@
 #include <mln/renderer/source_state.hpp>
 #include <mln/renderer/tile_render_data.hpp>
 #include <mln/tile/tile.hpp>
+#include <mln/style/conversion/json.hpp>
+#include <mln/style/conversion/property_value.hpp>
+#include <mln/style/layers/line_layer_properties.hpp>
+#include <mln/test/stub_geometry_tile_feature.hpp>
 
 #include <cmath>
+#include <cstring>
 #include <map>
 
 using namespace mln;
@@ -28,6 +33,26 @@ public:
 
     std::vector<LayerFeatureStates> applied;
     std::vector<FeatureStateUpdate> updates;
+};
+
+template <class T>
+style::PropertyExpression<T> lineExpression(const std::string& json) {
+    style::conversion::Error error;
+    auto value = style::conversion::convertJSON<style::PropertyValue<T>>(json, error, true, false);
+    if (!value || !value->isExpression()) throw std::runtime_error(error.message);
+    return value->asExpression();
+}
+
+class StubLayer final : public GeometryTileLayer {
+public:
+    std::vector<std::pair<uint64_t, PropertyMap>> features;
+    std::size_t featureCount() const override { return features.size(); }
+    std::unique_ptr<GeometryTileFeature> getFeature(std::size_t i) const override {
+        const auto& [id, properties] = features.at(i);
+        return std::make_unique<StubGeometryTileFeature>(FeatureIdentifier(id), FeatureType::LineString,
+                                                         GeometryCollection{}, properties);
+    }
+    std::string getName() const override { return "roads"; }
 };
 
 void renderFrame(SourceFeatureState& state, std::initializer_list<StubTile*> tiles) {
@@ -265,4 +290,72 @@ TEST(SourceFeatureState, LargeUpdatesClearExplicitAndMissingLocalIds) {
 
     paint.update({}, FeatureStateUpdate::Snapshot, record);
     EXPECT_TRUE(writes.empty());
+}
+
+TEST(SourceFeatureState, SourceFunctionsKeepOneValuePerVertex) {
+    using namespace style;
+    LinePaintProperties::PossiblyEvaluated properties;
+    properties.get<LineColor>() = PossiblyEvaluatedPropertyValue<Color>(
+        lineExpression<Color>(R"(["match",["number",["feature-state","right"],-1],1,"#ff0000","#00ff00"])"));
+    properties.get<LineWidth>() = PossiblyEvaluatedPropertyValue<float>(lineExpression<float>(
+        R"(["interpolate",["linear"],["zoom"],10,["number",["get","w"],1],12,["*",2,["number",["get","w"],1]]])"));
+    properties.get<LineTrafficMarker>() = PossiblyEvaluatedPropertyValue<float>(
+        lineExpression<float>(R"(["number",["feature-state","marker"],0])"));
+    PaintPropertyBinders<TypeList<LineColor, LineWidth, LineTrafficMarker>> binders(properties, 10);
+    const auto& buffer = binders.interleavedVertexBuffer;
+
+    // Color and marker are source functions with one value. The width keeps its zoom pair.
+    EXPECT_FALSE(binders.get<LineColor>()->isInterpolated());
+    EXPECT_TRUE(binders.get<LineWidth>()->isInterpolated());
+    EXPECT_FALSE(binders.get<LineTrafficMarker>()->isInterpolated());
+    EXPECT_EQ(0u, binders.get<LineColor>()->vertexOffset);
+    EXPECT_EQ(8u, binders.get<LineWidth>()->vertexOffset);
+    EXPECT_EQ(16u, binders.get<LineTrafficMarker>()->vertexOffset);
+    EXPECT_EQ(20u, buffer.stride);
+
+    StubLayer layer;
+    const CanonicalTileID tile{10, 0, 0};
+    layer.features.emplace_back(1, PropertyMap{{"w", 2.0}});
+    layer.features.emplace_back(2, PropertyMap{{"w", 4.0}});
+    binders.populateVertexVectors(*layer.getFeature(0), 3, 0, {}, {}, tile);
+    binders.populateVertexVectors(*layer.getFeature(1), 6, 1, {}, {}, tile);
+    ASSERT_EQ(6u, buffer.vertexCount);
+    ASSERT_EQ(6u * 20u, buffer.sharedVertexVector->bytes());
+
+    const auto read = [&](std::size_t vertex, std::size_t offset, std::size_t count) {
+        std::vector<float> values(count);
+        std::memcpy(values.data(), buffer.sharedVertexVector->data() + vertex * buffer.stride + offset,
+                    count * sizeof(float));
+        return values;
+    };
+    const auto pair = [](const std::array<float, 2>& value) { return std::vector<float>{value[0], value[1]}; };
+    const auto green = pair(attributeValue(Color{0, 1, 0, 1}));
+    const auto red = pair(attributeValue(Color{1, 0, 0, 1}));
+    for (std::size_t i = 0; i < 6; ++i) {
+        const float w = i < 3 ? 2.0f : 4.0f;
+        EXPECT_EQ(green, read(i, 0, 2)) << i;
+        EXPECT_EQ((std::vector<float>{w, 1.5f * w}), read(i, 8, 2)) << i;
+        EXPECT_EQ(std::vector<float>{0.0f}, read(i, 16, 1)) << i;
+    }
+
+    // A state on feature 2 changes only its own color and marker values.
+    std::vector<std::vector<float>> widths;
+    for (std::size_t i = 0; i < 6; ++i) widths.push_back(read(i, 8, 2));
+    EXPECT_TRUE(binders.updateVertexVectors({{"2", {{"right", 1.0}, {"marker", 1.0}}}}, layer, {},
+                                            FeatureStateUpdate::Snapshot));
+    for (std::size_t i = 0; i < 6; ++i) {
+        EXPECT_EQ(i < 3 ? green : red, read(i, 0, 2)) << i;
+        EXPECT_EQ(widths[i], read(i, 8, 2)) << i;
+        EXPECT_EQ(std::vector<float>{i < 3 ? 0.0f : 1.0f}, read(i, 16, 1)) << i;
+    }
+    const auto color = std::get<0>(binders.get<LineColor>()->getVertexValue(4)).a1;
+    EXPECT_EQ((std::array<float, 4>{red[0], red[1], red[0], red[1]}), color);
+
+    // A snapshot without the feature brings back the base values.
+    EXPECT_TRUE(binders.updateVertexVectors({}, layer, {}, FeatureStateUpdate::Snapshot));
+    for (std::size_t i = 0; i < 6; ++i) {
+        EXPECT_EQ(green, read(i, 0, 2)) << i;
+        EXPECT_EQ(widths[i], read(i, 8, 2)) << i;
+        EXPECT_EQ(std::vector<float>{0.0f}, read(i, 16, 1)) << i;
+    }
 }

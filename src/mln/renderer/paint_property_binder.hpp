@@ -504,7 +504,8 @@ public:
 
     using PaintPropertyBinder<T, T, PossiblyEvaluatedPropertyValue<T>, A>::setInterleavedBuffer;
     void setInterleavedBuffer(InterleavedVertexBuffer& buffer) override {
-        this->template setInterleavedBuffer<ZoomInterpolatedVertexType<A>>(buffer);
+        // Keep one value per vertex. The shader reads only this value, the zoom pair is for composite functions.
+        this->template setInterleavedBuffer<BaseVertex>(buffer);
     }
 
 private:
