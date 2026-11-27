@@ -348,14 +348,13 @@ const std::vector<AttributeInfo> LineShaderInfo::attributes = {
     AttributeInfo{"a_pos_normal", idLinePosNormalVertexAttribute},
     AttributeInfo{"a_data", idLineDataVertexAttribute},
     AttributeInfo{"a_path_distance", idLinePathDistanceVertexAttribute},
+    AttributeInfo{"a_traffic_code", idLineTrafficCodeVertexAttribute},
     AttributeInfo{"a_color", idLineColorVertexAttribute},
     AttributeInfo{"a_blur", idLineBlurVertexAttribute},
     AttributeInfo{"a_opacity", idLineOpacityVertexAttribute},
     AttributeInfo{"a_gapwidth", idLineGapWidthVertexAttribute},
     AttributeInfo{"a_offset", idLineOffsetVertexAttribute},
     AttributeInfo{"a_width", idLineWidthVertexAttribute},
-    AttributeInfo{"a_traffic_left_color", idLineTrafficLeftColorVertexAttribute},
-    AttributeInfo{"a_traffic_marker", idLineTrafficMarkerVertexAttribute},
     AttributeInfo{"a_traffic_origin", idLineTrafficOriginVertexAttribute},
 };
 const std::vector<TextureInfo> LineShaderInfo::textures = {TextureInfo{"u_traffic_atlas", idLineTrafficAtlasTexture}};
@@ -371,6 +370,7 @@ const std::vector<AttributeInfo> LineRoadShaderInfo::attributes = {
     AttributeInfo{"a_pos_normal", idLinePosNormalVertexAttribute},
     AttributeInfo{"a_data", idLineDataVertexAttribute},
     AttributeInfo{"a_path_distance", idLinePathDistanceVertexAttribute},
+    AttributeInfo{"a_traffic_code", idLineTrafficCodeVertexAttribute},
     AttributeInfo{"a_color", idLineColorVertexAttribute},
     AttributeInfo{"a_blur", idLineBlurVertexAttribute},
     AttributeInfo{"a_opacity", idLineOpacityVertexAttribute},
@@ -380,9 +380,7 @@ const std::vector<AttributeInfo> LineRoadShaderInfo::attributes = {
     AttributeInfo{"a_road_casing_color", idLineRoadCasingColorVertexAttribute},
     AttributeInfo{"a_road_fill_width", idLineRoadFillWidthVertexAttribute},
     AttributeInfo{"a_road_length", idLineRoadLengthVertexAttribute},
-    AttributeInfo{"a_traffic_left_color", idLineTrafficLeftColorVertexAttribute},
     AttributeInfo{"a_road_profile_range", idLineRoadProfileRangeVertexAttribute},
-    AttributeInfo{"a_traffic_marker", idLineTrafficMarkerVertexAttribute},
     AttributeInfo{"a_traffic_origin", idLineTrafficOriginVertexAttribute},
 };
 const std::vector<TextureInfo> LineRoadShaderInfo::textures = {

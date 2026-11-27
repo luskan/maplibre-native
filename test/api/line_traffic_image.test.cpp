@@ -1,11 +1,13 @@
 #include <mln/test/util.hpp>
 
 #include <mln/gfx/backend_scope.hpp>
+#include <mln/gfx/context.hpp>
 #include <mln/gfx/headless_frontend.hpp>
 #include <mln/gl/defines.hpp>
 #include <mln/map/map.hpp>
 #include <mln/map/map_options.hpp>
 #include <mln/platform/gl_functions.hpp>
+#include <mln/renderer/line_traffic_code.hpp>
 #include <mln/renderer/line_traffic_paint.hpp>
 #include <mln/renderer/renderer.hpp>
 #include <mln/storage/resource_options.hpp>
@@ -34,8 +36,8 @@ using namespace mln;
 
 namespace {
 
-// Roads of one class drawn with the traffic inputs the app sets today: three state keys, a color match on the
-// right key, the left color, the marker, the origin, the paint uniform and the mark atlas.
+// Roads of one class drawn with the traffic inputs of the app: the traffic role of each layer, one state key with
+// the traffic code, the origin, the paint uniform with the palette and the mark atlas.
 constexpr Size imageSize{512, 256};
 constexpr uint32_t tileX = 36590;
 constexpr uint32_t tileY = 21580;
@@ -78,24 +80,10 @@ const std::array<std::pair<uint64_t, Traffic>, 5> states{{
     {reversePiece, {3, 0, marker(1, false, true)}},
 }};
 
-std::string rgba(uint32_t rgb) {
-    return "[\"rgba\"," + std::to_string(rgb >> 16) + "," + std::to_string((rgb >> 8) & 255) + "," +
-           std::to_string(rgb & 255) + ",1]";
-}
-
 std::string hex(uint32_t rgb) {
     char text[8];
     std::snprintf(text, sizeof(text), "#%06x", rgb);
     return std::string("\"") + text + "\"";
-}
-
-// The expression the app writes into line-color and line-traffic-left-color.
-std::string sideColor(const std::string& key, const std::string& fallback) {
-    std::string result = R"(["match",["number",["feature-state",")" + key + R"("],-1])";
-    for (std::size_t i = 0; i < palette.size(); ++i) {
-        result += "," + std::to_string(i) + "," + rgba(palette[i]);
-    }
-    return result + "," + fallback + "]";
 }
 
 // The app colors roads by feature properties. A constant color takes the shader variant with a color uniform.
@@ -104,30 +92,30 @@ std::string baseColor(uint32_t rgb, bool featureColors) {
                          : hex(rgb);
 }
 
-std::string styleJSON(bool featureColors) {
-    const std::string markerState = R"(["number",["feature-state","am-traffic-marker"],0])";
-    const std::string traffic = R"("line-color":)" +
-                                sideColor("am-traffic-right", baseColor(fillColor, featureColors)) +
-                                R"(,"line-traffic-left-color":)" + sideColor("am-traffic-left", "\"transparent\"") +
-                                R"(,"line-traffic-marker":)" + markerState +
-                                R"(,"line-traffic-origin":["number",["get","traffic_offset"],0])";
+// Without traffic the layers have no role and no origin, like the layers of variant A.
+std::string styleJSON(bool featureColors, bool withTraffic = true) {
+    const std::string traffic = R"("line-color":)" + baseColor(fillColor, featureColors) +
+                                (withTraffic ? R"(,"line-traffic-origin":["number",["get","traffic_offset"],0])" : "");
     const std::string roads = R"("source":"roads","filter":["!",["has","xr"]])";
     const std::string round = R"("line-cap":"round","line-join":"round")";
+    const std::string profileRole = withTraffic ? R"(,"line-traffic-role":1)" : "";
+    const std::string hideRole = withTraffic ? R"(,"line-traffic-role":2)" : "";
     const std::string profile = R"("line-width":14,"line-road-fill-width":10,"line-road-casing-color":)" +
                                 baseColor(casingColor, featureColors);
     return R"({"version":8,"sources":{"roads":{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}},
         "layers":[{"id":"background","type":"background","paint":{"background-color":"#efe9dc"}},
         {"id":"primary-casing","type":"line",)" +
-           roads + R"(,"layout":{)" + round + R"(},"paint":{"line-width":14,"line-color":)" +
-           baseColor(casingColor, featureColors) + R"(,"line-traffic-marker":["-",0,)" + markerState + R"(]}},
+           roads + R"(,"layout":{)" + round + hideRole + R"(},"paint":{"line-width":14,"line-color":)" +
+           baseColor(casingColor, featureColors) + R"(}},
         {"id":"primary-fill","type":"line",)" +
-           roads + R"(,"layout":{)" + round + R"(},"paint":{"line-width":10,)" + traffic + R"(}},
+           roads + R"(,"layout":{)" + round + profileRole + R"(},"paint":{"line-width":10,)" + traffic + R"(}},
         {"id":"primary-composite","type":"line",)" +
-           roads + R"(,"layout":{)" + round + R"(,"line-road-composite":true},"paint":{)" + profile +
-           R"(,"line-road-guard-width":14,)" + traffic + R"(}},
+           roads + R"(,"layout":{)" + round + R"(,"line-road-composite":true)" + profileRole + R"(},"paint":{)" +
+           profile + R"(,"line-road-guard-width":14,)" + traffic + R"(}},
         {"id":"primary-crossing-fill","type":"line","source":"roads","filter":["==",["get","xr"],1],
-        "layout":{"line-cap":"butt","line-join":"round","line-road-composite":true},"paint":{)" +
-           profile + R"(,"line-road-guard-width":0,"line-road-length":["get","__road_profile_length"],
+        "layout":{"line-cap":"butt","line-join":"round","line-road-composite":true)" +
+           profileRole + R"(},"paint":{)" + profile +
+           R"(,"line-road-guard-width":0,"line-road-length":["get","__road_profile_length"],
         "line-road-profile-range":["number",["get","xt"],2047],)" +
            traffic + "}}]}";
 }
@@ -197,6 +185,10 @@ LineTrafficPaint trafficPaint() {
     paint.splitOuterInset = 1.0f / 9.0f;
     paint.splitInnerInset = 0.5f / 9.0f;
     paint.inverseTexelWidth = 9.0f;
+    for (std::size_t i = 0; i < palette.size(); ++i) {
+        const auto rgb = palette[i];
+        paint.setPaletteColor(i, Color((rgb >> 16) / 255.0f, ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f, 1.0f));
+    }
     return paint;
 }
 
@@ -222,18 +214,13 @@ std::shared_ptr<PremultipliedImage> markAtlas() {
 }
 
 void clearTraffic(Renderer& renderer, uint64_t id) {
-    for (const char* key : {"am-traffic-left", "am-traffic-right", "am-traffic-marker"}) {
-        renderer.removeFeatureState("roads", std::nullopt, std::to_string(id), std::string(key));
-    }
+    renderer.removeFeatureState("roads", std::nullopt, std::to_string(id), std::string(lineTrafficCodeStateKey));
 }
 
+// Palette entries count from 1 in the code, 0 means no color.
 void setTraffic(Renderer& renderer, uint64_t id, const Traffic& traffic) {
-    renderer.setFeatureState("roads",
-                             std::nullopt,
-                             std::to_string(id),
-                             {{"am-traffic-left", uint64_t{traffic.left}},
-                              {"am-traffic-right", uint64_t{traffic.right}},
-                              {"am-traffic-marker", uint64_t{traffic.marker}}});
+    const uint64_t code = (traffic.left + 1) + (traffic.right + 1) * 16 + uint64_t{traffic.marker} * 256;
+    renderer.setFeatureState("roads", std::nullopt, std::to_string(id), {{lineTrafficCodeStateKey, code}});
 }
 
 struct Box {
@@ -337,9 +324,23 @@ void expectImage(const std::string& name, const PremultipliedImage& image, const
     }
 }
 
+PremultipliedImage drawWithoutTraffic(bool featureColors) {
+    util::RunLoop loop;
+    HeadlessFrontend frontend{imageSize, 1};
+    Map map(frontend,
+            MapObserver::nullObserver(),
+            MapOptions().withMapMode(MapMode::Static).withSize(imageSize),
+            ResourceOptions().withCachePath(":memory:").withAssetPath("test/fixtures/api/assets"));
+    map.getStyle().loadJSON(styleJSON(featureColors, false));
+    static_cast<style::GeoJSONSource*>(map.getStyle().getSource("roads"))->setGeoJSON(roads());
+    map.jumpTo(CameraOptions().withCenter(at(256, 128)).withZoom(16.0));
+    return frontend.render(map).image;
+}
+
 // UPDATE=1 lets the run with feature colors write the expected images, the other run compares with them.
 void drawTrafficProfiles(bool featureColors) {
     const bool update = featureColors && std::getenv("UPDATE");
+    const auto variantA = drawWithoutTraffic(featureColors);
     util::RunLoop loop;
     HeadlessFrontend frontend{imageSize, 1};
     Map map(frontend,
@@ -372,9 +373,11 @@ void drawTrafficProfiles(bool featureColors) {
     const Box bridgeBox{430, 72, 451, 81};
     const Box junctionBox{430, 110, 451, 123};
 
-    // The paint is on but no road has a state yet.
+    // The paint is on but no road has a state yet. Buckets without codes draw exactly like variant A.
+    const Counts plainCounts{0, 0, 0, 0, 0, 0, 0, 0, 23422, 9444, 0, 0, 0};
     const auto plain = frontend.render(map).image;
-    expectImage("plain", plain, Counts{0, 0, 0, 0, 0, 0, 0, 0, 23422, 9444, 0, 0, 0}, update);
+    expectImage("no-codes", plain, plainCounts, update);
+    EXPECT_EQ(0u, differing(plain, variantA));
     EXPECT_GT(count(plain, casingColor, splitBox), 0);
 
     for (const auto& [id, traffic] : states) setTraffic(renderer, id, traffic);
@@ -431,6 +434,12 @@ void drawTrafficProfiles(bool featureColors) {
     EXPECT_EQ(0u, differing(plain, frontend.render(map).image));
     for (const auto& [id, traffic] : states) setTraffic(renderer, id, traffic);
     EXPECT_EQ(0u, differing(marks, frontend.render(map).image));
+    // A cleared paint with codes still in the buckets draws like roads without traffic in the old drawing, which
+    // differs from variant A by one level on some edge pixels.
+    renderer.setLineTrafficPaint({});
+    expectImage("plain", frontend.render(map).image, plainCounts, update);
+    renderer.setLineTrafficPaint(trafficPaint());
+    EXPECT_EQ(0u, differing(marks, frontend.render(map).image));
 
     map.jumpTo(CameraOptions().withPitch(25.0));
     const auto pitched = frontend.render(map).image;
@@ -446,7 +455,83 @@ TEST(LineTrafficImage, FeatureColors) {
     drawTrafficProfiles(true);
 }
 
-// The old traffic paint always makes the color data driven, so both runs share the expected images.
+// The base color is a vertex attribute in one run and a uniform in the other, both draw the same images.
 TEST(LineTrafficImage, ConstantColors) {
     drawTrafficProfiles(false);
+}
+
+// A straight road part with round caps has 8 vertices, a crossing piece with butt caps 4.
+constexpr std::size_t straightRoadVertices = 8;
+constexpr std::size_t crossingPieceVertices = 4;
+
+// Vertex bytes and buffers the GL backend uploads and creates while the codes change.
+TEST(LineTrafficUpload, OneRoadUploadsItsCodes) {
+    util::RunLoop loop;
+    HeadlessFrontend frontend{imageSize, 1};
+    Map map(frontend,
+            MapObserver::nullObserver(),
+            MapOptions().withMapMode(MapMode::Static).withSize(imageSize),
+            ResourceOptions().withCachePath(":memory:").withAssetPath("test/fixtures/api/assets"));
+    map.getStyle().loadJSON(styleJSON(true));
+    static_cast<style::GeoJSONSource*>(map.getStyle().getSource("roads"))->setGeoJSON(roads());
+    map.jumpTo(CameraOptions().withCenter(at(256, 128)).withZoom(16.0));
+    frontend.render(map);
+    auto& renderer = *frontend.getRenderer();
+    renderer.setLineTrafficPaint(trafficPaint());
+    renderer.setLineTrafficAtlas(markAtlas(), true);
+
+    const auto stats = [&] {
+        gfx::BackendScope scope{*frontend.getBackend()};
+        return frontend.getBackend()->getContext().renderingStats();
+    };
+    struct Frame {
+        PremultipliedImage image;
+        std::size_t vertexBytes;
+        std::size_t buffers;
+        int vertexMemory;
+        int vertexBuffers;
+    };
+    const auto render = [&] {
+        const auto before = stats();
+        auto image = frontend.render(map).image;
+        const auto after = stats();
+        return Frame{std::move(image),
+                     after.vertexUpdateBytes - before.vertexUpdateBytes,
+                     after.totalBuffers - before.totalBuffers,
+                     after.memVertexBuffers,
+                     after.numVertexBuffers};
+    };
+    for (const auto& [id, traffic] : states) setTraffic(renderer, id, traffic);
+    render();
+
+    const auto idle = render();
+    EXPECT_EQ(0u, idle.vertexBytes);
+    EXPECT_EQ(0u, idle.buffers);
+
+    // A straight road has the same vertex count in the casing, fill and composite buckets, 4 B each.
+    setTraffic(renderer, splitRoad, {7, 5, marker(0, false, true)});
+    const auto split = render();
+    EXPECT_EQ(3u * 4u * straightRoadVertices, split.vertexBytes);
+    EXPECT_EQ(0u, split.buffers);
+    setTraffic(renderer, laneRoad, {1, 1, marker(0, true, false)});
+    EXPECT_EQ(split.vertexBytes, render().vertexBytes);
+    EXPECT_EQ(0u, render().vertexBytes);
+
+    // The palette is a uniform, a new color needs no layout and no vertex data.
+    auto paint = trafficPaint();
+    paint.setPaletteColor(1, Color(1.0f, 0.0f, 1.0f, 1.0f));
+    renderer.setLineTrafficPaint(paint);
+    const auto recolored = render();
+    EXPECT_EQ(0u, recolored.vertexBytes);
+    EXPECT_EQ(0u, recolored.buffers);
+    EXPECT_GT(count(recolored.image, 0xff00ff), 0);
+
+    // Without states the buckets drop their codes and the GL buffers go with them: seven straight road parts in the
+    // casing, fill and composite buckets and two crossing pieces. Path distances stay with their buckets.
+    for (const auto& [id, traffic] : states) clearTraffic(renderer, id);
+    const auto cleared = render();
+    EXPECT_EQ(idle.vertexBuffers - 4, cleared.vertexBuffers);
+    EXPECT_EQ(static_cast<int>(4 * (3 * 7 * straightRoadVertices + 2 * crossingPieceVertices)),
+              idle.vertexMemory - cleared.vertexMemory);
+    EXPECT_EQ(cleared.vertexMemory, render().vertexMemory);
 }

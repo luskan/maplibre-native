@@ -130,7 +130,7 @@ public:
                 .gapwidth_t = 0.f,
                 .offset_t = 0.f,
                 .width_t = 0.f,
-                .traffic_left_color_t = 0
+                .traffic_origin_t = 0
             };
 
 #if MLN_UBO_CONSOLIDATION
@@ -209,10 +209,8 @@ void TileSourceRenderItem::updateDebugDrawables(DebugLayerGroupMap& debugLayerGr
              idLineOffsetVertexAttribute,
              idLineWidthVertexAttribute}};
 #if MLN_RENDER_BACKEND_OPENGL
-        propertiesAsUniforms.first.emplace("a_traffic_left_color");
-        propertiesAsUniforms.second.emplace(idLineTrafficLeftColorVertexAttribute);
-        propertiesAsUniforms.first.emplace("a_traffic_marker");
-        propertiesAsUniforms.second.emplace(idLineTrafficMarkerVertexAttribute);
+        propertiesAsUniforms.first.emplace("a_traffic_code");
+        propertiesAsUniforms.second.emplace(idLineTrafficCodeVertexAttribute);
         propertiesAsUniforms.first.emplace("a_traffic_origin");
         propertiesAsUniforms.second.emplace(idLineTrafficOriginVertexAttribute);
         propertiesAsUniforms.first.emplace("a_path_distance");

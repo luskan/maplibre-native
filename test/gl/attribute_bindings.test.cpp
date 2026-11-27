@@ -62,9 +62,9 @@ TEST(GLUploadPass, SourceFunctionsBindOneValueAtTheirOffset) {
     properties.get<LineColor>() = PossiblyEvaluatedPropertyValue<Color>(color->asExpression());
     properties.get<LineWidth>() = PossiblyEvaluatedPropertyValue<float>(
         parse(R"(["interpolate",["linear"],["zoom"],10,["number",["get","w"],1],12,["*",2,["number",["get","w"],1]]])"));
-    properties.get<LineTrafficMarker>() =
-        PossiblyEvaluatedPropertyValue<float>(parse(R"(["number",["feature-state","marker"],0])"));
-    PaintPropertyBinders<TypeList<LineColor, LineWidth, LineTrafficMarker>> binders(properties, 10);
+    properties.get<LineTrafficOrigin>() = PossiblyEvaluatedPropertyValue<float>(
+        parse(R"(["number",["feature-state","origin"],0])"));
+    PaintPropertyBinders<TypeList<LineColor, LineWidth, LineTrafficOrigin>> binders(properties, 10);
     StubGeometryTileFeature feature(FeatureIdentifier(uint64_t{1}), FeatureType::LineString, {}, {{"w", 2.0}});
     binders.populateVertexVectors(feature, 4, 0, {}, {}, CanonicalTileID{10, 0, 0});
 
@@ -77,7 +77,8 @@ TEST(GLUploadPass, SourceFunctionsBindOneValueAtTheirOffset) {
         static_cast<gl::VertexAttributeGL&>(*attribute).setGLType(GL_FLOAT);
     }
     gfx::StringIDSetsPair uniforms;
-    overrides.readDataDrivenPaintProperties<LineColor, LineWidth, LineTrafficMarker>(binders, properties, &uniforms, first);
+    overrides.readDataDrivenPaintProperties<LineColor, LineWidth, LineTrafficOrigin>(
+        binders, properties, &uniforms, first);
     EXPECT_TRUE(uniforms.first.empty());
 
     std::vector<std::unique_ptr<gfx::VertexBufferResource>> buffers;

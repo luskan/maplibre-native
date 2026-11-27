@@ -22,11 +22,9 @@ struct alignas(16) LineDrawableUBO {
     /* 80 */ float gapwidth_t;
     /* 84 */ float offset_t;
     /* 88 */ float width_t;
-    /* 92 */ float traffic_left_color_t;
-    /* 96 */ float traffic_marker_t;
-    float traffic_origin_t;
-    float traffic_atlas_aspect;
-    float pad;
+    /* 92 */ float traffic_origin_t;
+    /* 96 */ float traffic_atlas_aspect;
+    /* 100 */ float pad;
 };
 static_assert(sizeof(LineDrawableUBO) == 7 * 16);
 
@@ -147,12 +145,10 @@ struct alignas(16) LineEvaluatedPropsUBO {
     /* 36 */ float floorwidth;
     /* 40 */ LineExpressionMask expressionMask;
     /* 44 */ float pad1;
-    /* 48 */ Color traffic_left_color{0, 0, 0, 0};
-    /* 64 */ float traffic_marker = 0;
-    float traffic_origin = 0;
-    std::array<float, 2> padding = {};
+    /* 48 */ float traffic_origin = 0;
+    std::array<float, 3> padding = {};
 };
-static_assert(sizeof(LineEvaluatedPropsUBO) == 5 * 16);
+static_assert(sizeof(LineEvaluatedPropsUBO) == 4 * 16);
 
 #if MLN_UBO_CONSOLIDATION
 

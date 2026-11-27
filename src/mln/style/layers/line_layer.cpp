@@ -523,60 +523,6 @@ TransitionOptions LineLayer::getLineRoadProfileRangeTransition() const {
     return impl().paint.template get<LineRoadProfileRange>().options;
 }
 
-PropertyValue<Color> LineLayer::getDefaultLineTrafficLeftColor() {
-    return {{}};
-}
-
-const PropertyValue<Color>& LineLayer::getLineTrafficLeftColor() const {
-    return impl().paint.template get<LineTrafficLeftColor>().value;
-}
-
-void LineLayer::setLineTrafficLeftColor(const PropertyValue<Color>& value) {
-    if (value == getLineTrafficLeftColor())
-        return;
-    auto impl_ = mutableImpl();
-    impl_->paint.template get<LineTrafficLeftColor>().value = value;
-    baseImpl = std::move(impl_);
-    observer->onLayerChanged(*this);
-}
-
-void LineLayer::setLineTrafficLeftColorTransition(const TransitionOptions& options) {
-    auto impl_ = mutableImpl();
-    impl_->paint.template get<LineTrafficLeftColor>().options = options;
-    baseImpl = std::move(impl_);
-}
-
-TransitionOptions LineLayer::getLineTrafficLeftColorTransition() const {
-    return impl().paint.template get<LineTrafficLeftColor>().options;
-}
-
-PropertyValue<float> LineLayer::getDefaultLineTrafficMarker() {
-    return {0.f};
-}
-
-const PropertyValue<float>& LineLayer::getLineTrafficMarker() const {
-    return impl().paint.template get<LineTrafficMarker>().value;
-}
-
-void LineLayer::setLineTrafficMarker(const PropertyValue<float>& value) {
-    if (value == getLineTrafficMarker())
-        return;
-    auto impl_ = mutableImpl();
-    impl_->paint.template get<LineTrafficMarker>().value = value;
-    baseImpl = std::move(impl_);
-    observer->onLayerChanged(*this);
-}
-
-void LineLayer::setLineTrafficMarkerTransition(const TransitionOptions& options) {
-    auto impl_ = mutableImpl();
-    impl_->paint.template get<LineTrafficMarker>().options = options;
-    baseImpl = std::move(impl_);
-}
-
-TransitionOptions LineLayer::getLineTrafficMarkerTransition() const {
-    return impl().paint.template get<LineTrafficMarker>().options;
-}
-
 PropertyValue<float> LineLayer::getDefaultLineTrafficOrigin() {
     return {0.f};
 }
@@ -690,7 +636,7 @@ using namespace conversion;
 
 namespace {
 
-constexpr uint8_t kPaintPropertyCount = 38u;
+constexpr uint8_t kPaintPropertyCount = 34u;
 
 enum class Property : uint8_t {
     LineBlur,
@@ -706,8 +652,6 @@ enum class Property : uint8_t {
     LineRoadGuardWidth,
     LineRoadLength,
     LineRoadProfileRange,
-    LineTrafficLeftColor,
-    LineTrafficMarker,
     LineTrafficOrigin,
     LineTranslate,
     LineTranslateAnchor,
@@ -725,8 +669,6 @@ enum class Property : uint8_t {
     LineRoadGuardWidthTransition,
     LineRoadLengthTransition,
     LineRoadProfileRangeTransition,
-    LineTrafficLeftColorTransition,
-    LineTrafficMarkerTransition,
     LineTrafficOriginTransition,
     LineTranslateTransition,
     LineTranslateAnchorTransition,
@@ -759,8 +701,6 @@ constexpr const auto layerProperties = mapbox::eternal::hash_map<mapbox::eternal
      {"line-road-guard-width", toUint8(Property::LineRoadGuardWidth)},
      {"line-road-length", toUint8(Property::LineRoadLength)},
      {"line-road-profile-range", toUint8(Property::LineRoadProfileRange)},
-     {"line-traffic-left-color", toUint8(Property::LineTrafficLeftColor)},
-     {"line-traffic-marker", toUint8(Property::LineTrafficMarker)},
      {"line-traffic-origin", toUint8(Property::LineTrafficOrigin)},
      {"line-translate", toUint8(Property::LineTranslate)},
      {"line-translate-anchor", toUint8(Property::LineTranslateAnchor)},
@@ -778,8 +718,6 @@ constexpr const auto layerProperties = mapbox::eternal::hash_map<mapbox::eternal
      {"line-road-guard-width-transition", toUint8(Property::LineRoadGuardWidthTransition)},
      {"line-road-length-transition", toUint8(Property::LineRoadLengthTransition)},
      {"line-road-profile-range-transition", toUint8(Property::LineRoadProfileRangeTransition)},
-     {"line-traffic-left-color-transition", toUint8(Property::LineTrafficLeftColorTransition)},
-     {"line-traffic-marker-transition", toUint8(Property::LineTrafficMarkerTransition)},
      {"line-traffic-origin-transition", toUint8(Property::LineTrafficOriginTransition)},
      {"line-translate-transition", toUint8(Property::LineTranslateTransition)},
      {"line-translate-anchor-transition", toUint8(Property::LineTranslateAnchorTransition)},
@@ -820,10 +758,6 @@ StyleProperty getLayerProperty(const LineLayer& layer, Property property) {
             return makeStyleProperty(layer.getLineRoadLength());
         case Property::LineRoadProfileRange:
             return makeStyleProperty(layer.getLineRoadProfileRange());
-        case Property::LineTrafficLeftColor:
-            return makeStyleProperty(layer.getLineTrafficLeftColor());
-        case Property::LineTrafficMarker:
-            return makeStyleProperty(layer.getLineTrafficMarker());
         case Property::LineTrafficOrigin:
             return makeStyleProperty(layer.getLineTrafficOrigin());
         case Property::LineTranslate:
@@ -858,10 +792,6 @@ StyleProperty getLayerProperty(const LineLayer& layer, Property property) {
             return makeStyleProperty(layer.getLineRoadLengthTransition());
         case Property::LineRoadProfileRangeTransition:
             return makeStyleProperty(layer.getLineRoadProfileRangeTransition());
-        case Property::LineTrafficLeftColorTransition:
-            return makeStyleProperty(layer.getLineTrafficLeftColorTransition());
-        case Property::LineTrafficMarkerTransition:
-            return makeStyleProperty(layer.getLineTrafficMarkerTransition());
         case Property::LineTrafficOriginTransition:
             return makeStyleProperty(layer.getLineTrafficOriginTransition());
         case Property::LineTranslateTransition:
@@ -918,8 +848,8 @@ std::optional<Error> LineLayer::setPropertyInternal(const std::string& name, con
     if (property == Property::LineBlur || property == Property::LineGapWidth || property == Property::LineOffset ||
         property == Property::LineOpacity || property == Property::LineRoadFillWidth ||
         property == Property::LineRoadLength || property == Property::LineRoadProfileRange ||
-        property == Property::LineTrafficMarker || property == Property::LineTrafficOrigin ||
-        property == Property::LineWidth || property == Property::LineSortKey) {
+        property == Property::LineTrafficOrigin || property == Property::LineWidth ||
+        property == Property::LineSortKey) {
         Error error;
         const auto& typedValue = convert<PropertyValue<float>>(value, error, true, false);
         if (!typedValue) {
@@ -961,11 +891,6 @@ std::optional<Error> LineLayer::setPropertyInternal(const std::string& name, con
             return std::nullopt;
         }
 
-        if (property == Property::LineTrafficMarker) {
-            setLineTrafficMarker(*typedValue);
-            return std::nullopt;
-        }
-
         if (property == Property::LineTrafficOrigin) {
             setLineTrafficOrigin(*typedValue);
             return std::nullopt;
@@ -981,8 +906,7 @@ std::optional<Error> LineLayer::setPropertyInternal(const std::string& name, con
             return std::nullopt;
         }
     }
-    if (property == Property::LineColor || property == Property::LineRoadCasingColor ||
-        property == Property::LineTrafficLeftColor) {
+    if (property == Property::LineColor || property == Property::LineRoadCasingColor) {
         Error error;
         const auto& typedValue = convert<PropertyValue<Color>>(value, error, true, false);
         if (!typedValue) {
@@ -996,11 +920,6 @@ std::optional<Error> LineLayer::setPropertyInternal(const std::string& name, con
 
         if (property == Property::LineRoadCasingColor) {
             setLineRoadCasingColor(*typedValue);
-            return std::nullopt;
-        }
-
-        if (property == Property::LineTrafficLeftColor) {
-            setLineTrafficLeftColor(*typedValue);
             return std::nullopt;
         }
     }
@@ -1181,16 +1100,6 @@ std::optional<Error> LineLayer::setPropertyInternal(const std::string& name, con
 
     if (property == Property::LineRoadProfileRangeTransition) {
         setLineRoadProfileRangeTransition(*transition);
-        return std::nullopt;
-    }
-
-    if (property == Property::LineTrafficLeftColorTransition) {
-        setLineTrafficLeftColorTransition(*transition);
-        return std::nullopt;
-    }
-
-    if (property == Property::LineTrafficMarkerTransition) {
-        setLineTrafficMarkerTransition(*transition);
         return std::nullopt;
     }
 

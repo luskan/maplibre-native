@@ -5,6 +5,7 @@
 #include <mln/gfx/dynamic_texture_atlas.hpp>
 #include <mln/gfx/renderer_backend.hpp>
 #include <mln/layermanager/layer_manager.hpp>
+#include <mln/renderer/paint_property_binder.hpp>
 #include <mln/renderer/renderer_impl.hpp>
 #include <mln/renderer/render_static_data.hpp>
 #include <mln/renderer/render_tree.hpp>
@@ -26,6 +27,13 @@ Renderer::~Renderer() {
 
 void Renderer::markContextLost() {
     impl->orchestrator.markContextLost();
+}
+
+void LineTrafficPaint::setPaletteColor(std::size_t index, const Color& color) {
+    if (index * 2 + 1 >= palette.size()) return;
+    const auto packed = attributeValue(color);
+    palette[index * 2] = packed[0];
+    palette[index * 2 + 1] = packed[1];
 }
 
 void Renderer::setLineTrafficPaint(const LineTrafficPaint& paint) {

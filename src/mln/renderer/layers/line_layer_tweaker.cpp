@@ -185,8 +185,6 @@ void LineLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParameters
                                              /*floorwidth =*/evaluate<LineFloorWidth>(parameters),
                                              LineExpressionMask::None,
                                              0,
-                                             evaluate<LineTrafficLeftColor>(parameters),
-                                             evaluate<LineTrafficMarker>(parameters),
                                              evaluate<LineTrafficOrigin>(parameters)};
 #endif // MLN_RENDER_BACKEND_METAL
 
@@ -253,8 +251,6 @@ void LineLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParameters
                     .gapwidth_t = std::get<0>(binders->get<LineGapWidth>()->interpolationFactor(zEval)),
                     .offset_t = std::get<0>(binders->get<LineOffset>()->interpolationFactor(zEval)),
                     .width_t = std::get<0>(binders->get<LineWidth>()->interpolationFactor(zEval)),
-                    .traffic_left_color_t = std::get<0>(binders->get<LineTrafficLeftColor>()->interpolationFactor(zEval)),
-                    .traffic_marker_t = std::get<0>(binders->get<LineTrafficMarker>()->interpolationFactor(zEval)),
                     .traffic_origin_t = std::get<0>(binders->get<LineTrafficOrigin>()->interpolationFactor(zEval)),
                     .traffic_atlas_aspect = parameters.staticData.trafficAtlasAspect,
                     .pad = 0.0f

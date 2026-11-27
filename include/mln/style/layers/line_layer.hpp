@@ -132,18 +132,6 @@ public:
     void setLineRoadProfileRangeTransition(const TransitionOptions&);
     TransitionOptions getLineRoadProfileRangeTransition() const;
 
-    static PropertyValue<Color> getDefaultLineTrafficLeftColor();
-    const PropertyValue<Color>& getLineTrafficLeftColor() const;
-    void setLineTrafficLeftColor(const PropertyValue<Color>&);
-    void setLineTrafficLeftColorTransition(const TransitionOptions&);
-    TransitionOptions getLineTrafficLeftColorTransition() const;
-
-    static PropertyValue<float> getDefaultLineTrafficMarker();
-    const PropertyValue<float>& getLineTrafficMarker() const;
-    void setLineTrafficMarker(const PropertyValue<float>&);
-    void setLineTrafficMarkerTransition(const TransitionOptions&);
-    TransitionOptions getLineTrafficMarkerTransition() const;
-
     static PropertyValue<float> getDefaultLineTrafficOrigin();
     const PropertyValue<float>& getLineTrafficOrigin() const;
     void setLineTrafficOrigin(const PropertyValue<float>&);

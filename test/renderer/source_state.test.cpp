@@ -299,18 +299,18 @@ TEST(SourceFeatureState, SourceFunctionsKeepOneValuePerVertex) {
         lineExpression<Color>(R"(["match",["number",["feature-state","right"],-1],1,"#ff0000","#00ff00"])"));
     properties.get<LineWidth>() = PossiblyEvaluatedPropertyValue<float>(lineExpression<float>(
         R"(["interpolate",["linear"],["zoom"],10,["number",["get","w"],1],12,["*",2,["number",["get","w"],1]]])"));
-    properties.get<LineTrafficMarker>() = PossiblyEvaluatedPropertyValue<float>(
-        lineExpression<float>(R"(["number",["feature-state","marker"],0])"));
-    PaintPropertyBinders<TypeList<LineColor, LineWidth, LineTrafficMarker>> binders(properties, 10);
+    properties.get<LineTrafficOrigin>() = PossiblyEvaluatedPropertyValue<float>(
+        lineExpression<float>(R"(["number",["feature-state","origin"],0])"));
+    PaintPropertyBinders<TypeList<LineColor, LineWidth, LineTrafficOrigin>> binders(properties, 10);
     const auto& buffer = binders.interleavedVertexBuffer;
 
-    // Color and marker are source functions with one value. The width keeps its zoom pair.
+    // Color and origin are source functions with one value. The width keeps its zoom pair.
     EXPECT_FALSE(binders.get<LineColor>()->isInterpolated());
     EXPECT_TRUE(binders.get<LineWidth>()->isInterpolated());
-    EXPECT_FALSE(binders.get<LineTrafficMarker>()->isInterpolated());
+    EXPECT_FALSE(binders.get<LineTrafficOrigin>()->isInterpolated());
     EXPECT_EQ(0u, binders.get<LineColor>()->vertexOffset);
     EXPECT_EQ(8u, binders.get<LineWidth>()->vertexOffset);
-    EXPECT_EQ(16u, binders.get<LineTrafficMarker>()->vertexOffset);
+    EXPECT_EQ(16u, binders.get<LineTrafficOrigin>()->vertexOffset);
     EXPECT_EQ(20u, buffer.stride);
 
     StubLayer layer;
@@ -338,11 +338,11 @@ TEST(SourceFeatureState, SourceFunctionsKeepOneValuePerVertex) {
         EXPECT_EQ(std::vector<float>{0.0f}, read(i, 16, 1)) << i;
     }
 
-    // A state on feature 2 changes only its own color and marker values.
+    // A state on feature 2 changes only its own color and origin values.
     std::vector<std::vector<float>> widths;
     for (std::size_t i = 0; i < 6; ++i) widths.push_back(read(i, 8, 2));
-    EXPECT_TRUE(binders.updateVertexVectors({{"2", {{"right", 1.0}, {"marker", 1.0}}}}, layer, {},
-                                            FeatureStateUpdate::Snapshot));
+    EXPECT_TRUE(binders.updateVertexVectors(
+        {{"2", {{"right", 1.0}, {"origin", 1.0}}}}, layer, {}, FeatureStateUpdate::Snapshot));
     for (std::size_t i = 0; i < 6; ++i) {
         EXPECT_EQ(i < 3 ? green : red, read(i, 0, 2)) << i;
         EXPECT_EQ(widths[i], read(i, 8, 2)) << i;

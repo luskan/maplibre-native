@@ -168,7 +168,7 @@ public:
             /* .gapwidth_t = */ .gapwidth_t = 0.f,
             /* .offset_t = */ .offset_t = 0.f,
             /* .width_t = */ .width_t = 0.f,
-            .traffic_left_color_t = 0
+            .traffic_origin_t = 0
         };
 
 #if MLN_UBO_CONSOLIDATION
@@ -847,10 +847,8 @@ gfx::ShaderPtr CustomDrawableLayerHost::Interface::lineShaderDefault() const {
                                                  idLineOffsetVertexAttribute,
                                                  idLineWidthVertexAttribute}};
 #if MLN_RENDER_BACKEND_OPENGL
-    propertiesAsUniforms.first.emplace("a_traffic_left_color");
-    propertiesAsUniforms.second.emplace(idLineTrafficLeftColorVertexAttribute);
-    propertiesAsUniforms.first.emplace("a_traffic_marker");
-    propertiesAsUniforms.second.emplace(idLineTrafficMarkerVertexAttribute);
+    propertiesAsUniforms.first.emplace("a_traffic_code");
+    propertiesAsUniforms.second.emplace(idLineTrafficCodeVertexAttribute);
     propertiesAsUniforms.first.emplace("a_path_distance");
     propertiesAsUniforms.second.emplace(idLinePathDistanceVertexAttribute);
     propertiesAsUniforms.first.emplace("a_traffic_origin");

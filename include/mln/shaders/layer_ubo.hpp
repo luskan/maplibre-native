@@ -52,7 +52,7 @@ struct alignas(16) GlobalPaintParamsUBO {
 #endif
 };
 #if MLN_RENDER_BACKEND_OPENGL
-static_assert(sizeof(GlobalPaintParamsUBO) == 11 * 16);
+static_assert(sizeof(GlobalPaintParamsUBO) == 15 * 16);
 #else
 static_assert(sizeof(GlobalPaintParamsUBO) == 3 * 16);
 #endif

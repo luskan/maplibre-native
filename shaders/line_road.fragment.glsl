@@ -8,8 +8,6 @@ layout (std140) uniform LineEvaluatedPropsUBO {
     lowp float u_floorwidth;
     lowp float props_pad1;
     lowp float props_pad2;
-    highp vec4 u_traffic_left_color;
-    highp float u_traffic_marker;
     highp float u_traffic_origin;
 };
 
@@ -31,7 +29,6 @@ in highp float v_road_ratio;
 #pragma mapbox: define highp vec4 road_casing_color
 #pragma mapbox: define highp float road_fill_width
 #pragma mapbox: define highp float road_length
-#pragma mapbox: define highp vec4 traffic_left_color
 flat in highp vec3 v_road_profile_interval;
 in highp float v_linesofar;
 in vec2 v_width2;
@@ -42,8 +39,14 @@ in float v_gamma_scale;
 #pragma mapbox: define lowp float blur
 #pragma mapbox: define lowp float opacity
 
-#if !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
+#if !defined(HAS_UNIFORM_u_traffic_code) && !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
 uniform highp sampler2D u_traffic_atlas;
+#endif
+#ifndef HAS_UNIFORM_u_traffic_code
+in highp vec4 v_traffic_left;
+#ifdef HAS_UNIFORM_u_color
+in highp vec4 v_traffic_right;
+#endif
 #endif
 flat in highp float v_marker_column;
 flat in highp vec4 v_traffic_outline;
@@ -54,10 +57,17 @@ void main() {
     #pragma mapbox: initialize highp vec4 road_casing_color
     #pragma mapbox: initialize highp float road_fill_width
     #pragma mapbox: initialize highp float road_length
-    #pragma mapbox: initialize highp vec4 traffic_left_color
     #pragma mapbox: initialize highp vec4 color
     #pragma mapbox: initialize lowp float blur
     #pragma mapbox: initialize lowp float opacity
+#ifndef HAS_UNIFORM_u_traffic_code
+    highp vec4 traffic_left_color = v_traffic_left;
+#ifdef HAS_UNIFORM_u_color
+    if (v_traffic_right.a > 0.0) color = v_traffic_right;
+#endif
+#else
+    highp vec4 traffic_left_color = vec4(0.0);
+#endif
 
 
     if (v_normal.x < 0.0) discard;
@@ -71,7 +81,7 @@ void main() {
 
     float side = v_normal.y * v_road_profile_interval.z;
     vec4 fill_color = (side > 0.0 && traffic_left_color.a > 0.0) ? traffic_left_color : color;
-#ifndef HAS_UNIFORM_u_path_distance
+#ifndef HAS_UNIFORM_u_traffic_code
     if (v_traffic_edges.x > 0.5) {
         if (v_traffic_edges.z == 0.0 && traffic_left_color.a > 0.0)
             fill_color = mix(color, traffic_left_color, clamp(0.5 + side * 0.5 * v_traffic_edges.w, 0.0, 1.0));
@@ -84,7 +94,7 @@ void main() {
         fill_color = mix(v_traffic_outline, fill_color, paint);
     }
 #endif
-#if !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
+#if !defined(HAS_UNIFORM_u_traffic_code) && !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
     if (v_marker_column >= 1.0 && v_marker_column <= 8.0) {
         highp float across = clamp(v_normal.y * 0.5 + 0.5, 0.001, 0.999);
         highp float phase = v_marker_phase;

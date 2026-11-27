@@ -19,14 +19,6 @@ modifiedReferenceSpec.paint_line['line-road-casing-color'] = {
   ...referenceSpec.paint_line['line-color'], default: 'rgba(0,0,0,0)',
   doc: 'Outer color of the composite road profile.'
 };
-modifiedReferenceSpec.paint_line['line-traffic-left-color'] = {
-  ...referenceSpec.paint_line['line-color'], default: 'rgba(0,0,0,0)',
-  doc: 'Left-side color of a solid OpenGL line. Transparency selects line-color.'
-};
-modifiedReferenceSpec.paint_line['line-traffic-marker'] = {
-  ...referenceSpec.paint_line['line-width'], default: 0, minimum: -320, maximum: 320,
-  doc: 'OpenGL traffic profile. Zero uses ordinary paint. Positive codes pack category, split, lane and direction. Negative codes suppress the underlying casing.'
-};
 modifiedReferenceSpec.paint_line['line-traffic-origin'] = {
   ...referenceSpec.paint_line['line-width'], default: 0, minimum: -1000000000,
   doc: 'Distance from the road origin to the start of this clipped line in canonical tile units.'

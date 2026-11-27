@@ -23,6 +23,9 @@ layout (location = 2) in highp float a_path_distance;
 #else
 const highp float a_path_distance = 0.0;
 #endif
+#ifndef HAS_UNIFORM_u_traffic_code
+layout (location = 3) in highp float a_traffic_code;
+#endif
 
 layout (std140) uniform GlobalPaintParamsUBO {
     highp vec2 u_pattern_atlas_texsize;
@@ -38,6 +41,7 @@ layout (std140) uniform GlobalPaintParamsUBO {
     highp vec4 u_traffic_scales;
     highp vec4 u_traffic_outline;
     highp vec4 u_traffic_insets;
+    highp vec4 u_traffic_palette[4];
 };
 
 layout (std140) uniform LineDrawableUBO {
@@ -50,8 +54,6 @@ layout (std140) uniform LineDrawableUBO {
     lowp float u_gapwidth_t;
     lowp float u_offset_t;
     lowp float u_width_t;
-    lowp float u_traffic_left_color_t;
-    lowp float u_traffic_marker_t;
     lowp float u_traffic_origin_t;
     highp float u_traffic_atlas_aspect;
     lowp float traffic_pad;
@@ -67,8 +69,6 @@ layout (std140) uniform LineEvaluatedPropsUBO {
     lowp float u_floorwidth;
     lowp float props_pad1;
     lowp float props_pad2;
-    highp vec4 u_traffic_left_color;
-    highp float u_traffic_marker;
     highp float u_traffic_origin;
 };
 
@@ -93,41 +93,37 @@ out highp float v_linesofar;
 flat out highp vec3 v_road_profile_interval;
 
 #ifndef HAS_UNIFORM_u_color
-layout (location = 3) in highp vec4 a_color;
+layout (location = 4) in highp vec4 a_color;
 out highp vec4 color;
 #endif
 #ifndef HAS_UNIFORM_u_blur
-layout (location = 4) in lowp vec2 a_blur;
+layout (location = 5) in lowp vec2 a_blur;
 out lowp float blur;
 #endif
 #ifndef HAS_UNIFORM_u_opacity
-layout (location = 5) in lowp vec2 a_opacity;
+layout (location = 6) in lowp vec2 a_opacity;
 out lowp float opacity;
 #endif
 #ifndef HAS_UNIFORM_u_gapwidth
-layout (location = 6) in mediump vec2 a_gapwidth;
+layout (location = 7) in mediump vec2 a_gapwidth;
 #endif
 #ifndef HAS_UNIFORM_u_offset
-layout (location = 7) in lowp vec2 a_offset;
+layout (location = 8) in lowp vec2 a_offset;
 #endif
 #ifndef HAS_UNIFORM_u_width
-layout (location = 8) in mediump vec2 a_width;
+layout (location = 9) in mediump vec2 a_width;
 #endif
 #ifndef HAS_UNIFORM_u_road_casing_color
-layout (location = 9) in highp vec4 a_road_casing_color;
+layout (location = 10) in highp vec4 a_road_casing_color;
 out highp vec4 road_casing_color;
 #endif
 #ifndef HAS_UNIFORM_u_road_fill_width
-layout (location = 10) in highp vec2 a_road_fill_width;
+layout (location = 11) in highp vec2 a_road_fill_width;
 out highp float road_fill_width;
 #endif
 #ifndef HAS_UNIFORM_u_road_length
-layout (location = 11) in highp vec2 a_road_length;
+layout (location = 12) in highp vec2 a_road_length;
 out highp float road_length;
-#endif
-#ifndef HAS_UNIFORM_u_traffic_left_color
-layout (location = 12) in highp vec4 a_traffic_left_color;
-out highp vec4 traffic_left_color;
 #endif
 #ifndef HAS_UNIFORM_u_road_profile_range
 layout (location = 13) in highp vec2 a_road_profile_range;
@@ -136,11 +132,21 @@ layout (location = 13) in highp vec2 a_road_profile_range;
 // Packed ranges are copied verbatim from the feature at both zoom stops.
 #define u_road_profile_range_t 0.0
 
-#ifndef HAS_UNIFORM_u_traffic_marker
-layout (location = 14) in highp vec2 a_traffic_marker;
-#endif
 #ifndef HAS_UNIFORM_u_traffic_origin
-layout (location = 15) in highp vec2 a_traffic_origin;
+layout (location = 14) in highp vec2 a_traffic_origin;
+#endif
+#ifndef HAS_UNIFORM_u_traffic_code
+out highp vec4 v_traffic_left;
+#ifdef HAS_UNIFORM_u_color
+out highp vec4 v_traffic_right;
+#endif
+
+// Palette entries 1 to 8 are packed in pairs like vertex colors, 0 means no color.
+highp vec4 traffic_color(int index) {
+    if (index < 1 || index > 8) return vec4(0.0);
+    highp vec4 pair = u_traffic_palette[(index - 1) / 2];
+    return decode_color(index % 2 == 1 ? pair.xy : pair.zw);
+}
 #endif
 flat out highp float v_marker_column;
 flat out highp vec4 v_traffic_outline;
@@ -148,11 +154,6 @@ flat out highp vec4 v_traffic_edges;
 out highp float v_marker_phase;
 
 void main() {
-    #ifndef HAS_UNIFORM_u_traffic_marker
-highp float traffic_marker = unpack_mix_vec2(a_traffic_marker, u_traffic_marker_t);
-#else
-highp float traffic_marker = u_traffic_marker;
-#endif
     #ifndef HAS_UNIFORM_u_traffic_origin
 highp float traffic_origin = unpack_mix_vec2(a_traffic_origin, u_traffic_origin_t);
 #else
@@ -172,11 +173,6 @@ highp float road_fill_width = u_road_fill_width;
 road_length = unpack_mix_vec2(a_road_length, u_road_length_t);
 #else
 highp float road_length = u_road_length;
-#endif
-    #ifndef HAS_UNIFORM_u_traffic_left_color
-traffic_left_color = unpack_mix_color(a_traffic_left_color, u_traffic_left_color_t);
-#else
-highp vec4 traffic_left_color = u_traffic_left_color;
 #endif
     #ifndef HAS_UNIFORM_u_road_profile_range
 highp float road_profile_range = unpack_mix_vec2(a_road_profile_range, u_road_profile_range_t);
@@ -240,21 +236,31 @@ mediump float width = u_width;
 
 
     gapwidth = gapwidth / 2.0;
-#ifndef HAS_UNIFORM_u_path_distance
-    int code = int(abs(traffic_marker) + 0.5);
-    int slot = max(code - 1, 0) % 8;
-    int category = clamp((max(code - 1, 0) / 16), 0, 19);
-    bool speedProfile = code > 0 && u_traffic_scales.z > 0.0;
+#ifndef HAS_UNIFORM_u_traffic_code
+    // The code is left + 16 * right + 256 * marker, a negative code hides the line.
+    int code = int(abs(a_traffic_code) + 0.5);
+    int marker = code / 256;
+    int slot = max(marker - 1, 0) % 8;
+    int category = clamp((max(marker - 1, 0) / 16), 0, 19);
+    bool speedProfile = marker > 0 && u_traffic_scales.z > 0.0;
     highp float pathDistance = a_path_distance < 0.0 ? -1.0 - a_path_distance : a_path_distance;
     if (speedProfile && a_path_distance < 0.0) v_normal.x = -normal.x;
     if (speedProfile) {
-        width = traffic_marker > 0.0 ? u_traffic_widths[category / 4][category % 4]
+        width = a_traffic_code > 0.0 ? u_traffic_widths[category / 4][category % 4]
             * (slot >= 4 ? u_traffic_scales.y : u_traffic_scales.x) : 0.0;
     }
-    bool split = ((max(code - 1, 0) / 8) % 2) != 0;
+    bool split = ((max(marker - 1, 0) / 8) % 2) != 0;
     v_traffic_edges = vec4(speedProfile ? 1.0 : 0.0,
         split ? u_traffic_insets.y : u_traffic_insets.x, split ? u_traffic_insets.z : -1.0, u_traffic_insets.w);
     v_traffic_outline = u_traffic_outline;
+    bool colored = speedProfile && a_traffic_code > 0.0;
+    v_traffic_left = colored ? traffic_color(code % 16) : vec4(0.0);
+    highp vec4 right_color = colored ? traffic_color((code / 16) % 16) : vec4(0.0);
+#ifdef HAS_UNIFORM_u_color
+    v_traffic_right = right_color;
+#else
+    if (right_color.a > 0.0) color = right_color;
+#endif
 #else
     v_traffic_edges = vec4(0.0);
     v_traffic_outline = vec4(0.0);
@@ -285,8 +291,8 @@ mediump float width = u_width;
     float extrude_length_with_perspective = length(projected_extrude.xy / gl_Position.w * u_units_to_pixels);
     v_gamma_scale = extrude_length_without_perspective / extrude_length_with_perspective;
 
-#if !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
-    v_marker_column = u_traffic_atlas_aspect > 0.0 && traffic_marker > 0.0 ? float(slot + 1) : 0.0;
+#if !defined(HAS_UNIFORM_u_traffic_code) && !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
+    v_marker_column = u_traffic_atlas_aspect > 0.0 && colored ? float(slot + 1) : 0.0;
     highp float width_for_marker = max(speedProfile ? width : road_fill_width, 0.01);
     highp float period = max(width_for_marker * u_traffic_atlas_aspect, 0.01);
     v_marker_phase = (traffic_origin + pathDistance * v_road_profile_interval.z) * u_ratio / period;
@@ -309,8 +315,6 @@ mediump float width = u_width;
     lowp float u_floorwidth;
     lowp float props_pad1;
     lowp float props_pad2;
-    highp vec4 u_traffic_left_color;
-    highp float u_traffic_marker;
     highp float u_traffic_origin;
 };
 
@@ -338,9 +342,6 @@ in highp float road_fill_width;
 #ifndef HAS_UNIFORM_u_road_length
 in highp float road_length;
 #endif
-#ifndef HAS_UNIFORM_u_traffic_left_color
-in highp vec4 traffic_left_color;
-#endif
 flat in highp vec3 v_road_profile_interval;
 in highp float v_linesofar;
 in vec2 v_width2;
@@ -357,8 +358,14 @@ in lowp float blur;
 in lowp float opacity;
 #endif
 
-#if !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
+#if !defined(HAS_UNIFORM_u_traffic_code) && !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
 uniform highp sampler2D u_traffic_atlas;
+#endif
+#ifndef HAS_UNIFORM_u_traffic_code
+in highp vec4 v_traffic_left;
+#ifdef HAS_UNIFORM_u_color
+in highp vec4 v_traffic_right;
+#endif
 #endif
 flat in highp float v_marker_column;
 flat in highp vec4 v_traffic_outline;
@@ -375,9 +382,6 @@ highp float road_fill_width = u_road_fill_width;
     #ifdef HAS_UNIFORM_u_road_length
 highp float road_length = u_road_length;
 #endif
-    #ifdef HAS_UNIFORM_u_traffic_left_color
-highp vec4 traffic_left_color = u_traffic_left_color;
-#endif
     #ifdef HAS_UNIFORM_u_color
 highp vec4 color = u_color;
 #endif
@@ -386,6 +390,14 @@ lowp float blur = u_blur;
 #endif
     #ifdef HAS_UNIFORM_u_opacity
 lowp float opacity = u_opacity;
+#endif
+#ifndef HAS_UNIFORM_u_traffic_code
+    highp vec4 traffic_left_color = v_traffic_left;
+#ifdef HAS_UNIFORM_u_color
+    if (v_traffic_right.a > 0.0) color = v_traffic_right;
+#endif
+#else
+    highp vec4 traffic_left_color = vec4(0.0);
 #endif
 
 
@@ -400,7 +412,7 @@ lowp float opacity = u_opacity;
 
     float side = v_normal.y * v_road_profile_interval.z;
     vec4 fill_color = (side > 0.0 && traffic_left_color.a > 0.0) ? traffic_left_color : color;
-#ifndef HAS_UNIFORM_u_path_distance
+#ifndef HAS_UNIFORM_u_traffic_code
     if (v_traffic_edges.x > 0.5) {
         if (v_traffic_edges.z == 0.0 && traffic_left_color.a > 0.0)
             fill_color = mix(color, traffic_left_color, clamp(0.5 + side * 0.5 * v_traffic_edges.w, 0.0, 1.0));
@@ -413,7 +425,7 @@ lowp float opacity = u_opacity;
         fill_color = mix(v_traffic_outline, fill_color, paint);
     }
 #endif
-#if !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
+#if !defined(HAS_UNIFORM_u_traffic_code) && !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
     if (v_marker_column >= 1.0 && v_marker_column <= 8.0) {
         highp float across = clamp(v_normal.y * 0.5 + 0.5, 0.001, 0.999);
         highp float phase = v_marker_phase;

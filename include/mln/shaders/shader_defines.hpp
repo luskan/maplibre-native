@@ -520,11 +520,10 @@ enum {
     idLineRoadCasingColorVertexAttribute,
     idLineRoadFillWidthVertexAttribute,
     idLineRoadLengthVertexAttribute,
-    idLineTrafficLeftColorVertexAttribute,
     idLineRoadProfileRangeVertexAttribute,
-    idLineTrafficMarkerVertexAttribute,
     idLineTrafficOriginVertexAttribute,
     idLinePathDistanceVertexAttribute,
+    idLineTrafficCodeVertexAttribute,
 
     lineVertexAttributeCount
 };

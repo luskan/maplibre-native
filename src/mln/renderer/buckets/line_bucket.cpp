@@ -34,10 +34,6 @@ LineBucket::LineBucket(LineBucket::PossiblyEvaluatedLayoutProperties layout_,
     if (trafficRole == 1) pathDistances = std::make_shared<gfx::VertexVector<float>>();
 #endif
     for (const auto& pair : layerPaintProperties) {
-#if MLN_RENDER_BACKEND_OPENGL
-        if (!pathDistances && getEvaluated<LineLayerProperties>(pair.second).get<LineTrafficMarker>().constantOr(1.f) != 0)
-            pathDistances = std::make_shared<gfx::VertexVector<float>>();
-#endif
         paintPropertyBinders.emplace(
             std::piecewise_construct,
             std::forward_as_tuple(pair.first),

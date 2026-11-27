@@ -81,7 +81,9 @@ void RenderLineLayer::evaluate(const PropertyEvaluationParameters& parameters) {
     if (!hasColor && (composite.isUndefined() || (composite.isConstant() && !composite.asConstant())) &&
         evaluated.get<LineDasharray>().from.empty() && unevaluated.get<LinePattern>().isUndefined() &&
         unevaluated.get<LineGradient>().getValue().isUndefined()) {
-        hasColor = evaluated.get<LineTrafficLeftColor>().constantOr(Color::black()).a > 0;
+        // A traffic profile draws its own colors.
+        const auto& role = impl_cast(baseImpl).layout.get<LineTrafficRole>();
+        hasColor = role.isConstant() && role.asConstant() == 1.f;
     }
 #endif
     passes = (evaluated.get<style::LineOpacity>().constantOr(1.0) > 0 && hasColor &&
@@ -291,8 +293,20 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         return builder;
     };
 
+#if MLN_RENDER_BACKEND_OPENGL
+    // Only a traffic profile with codes draws marks, a hidden line has none.
+    const auto trafficAtlas = [&](const LineBucket& bucket) {
+        return bucket.trafficCodes && bucket.pathDistances ? paintParameters.staticData.trafficAtlas
+                                                           : gfx::Texture2DPtr{};
+    };
+#endif
+
+    // Only the line and road shaders read the traffic code and the path distance.
     auto addAttributes =
-        [&](gfx::DrawableBuilder& builder, const LineBucket& bucket, gfx::VertexAttributeArrayPtr&& vertexAttrs) {
+        [&](gfx::DrawableBuilder& builder,
+            const LineBucket& bucket,
+            gfx::VertexAttributeArrayPtr&& vertexAttrs,
+            [[maybe_unused]] bool traffic = false) {
             const auto vertexCount = bucket.vertices.elements();
             builder.setRawVertices({}, vertexCount, gfx::AttributeDataType::Short4);
 
@@ -313,9 +327,15 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
             }
 
 #if MLN_RENDER_BACKEND_OPENGL
-            if (bucket.pathDistances) {
-                if (const auto& attr = vertexAttrs->set(idLinePathDistanceVertexAttribute)) {
-                    attr->setSharedRawData(bucket.pathDistances, 0, 0, sizeof(float), gfx::AttributeDataType::Float);
+            if (traffic && bucket.trafficCodes) {
+                if (const auto& attr = vertexAttrs->set(idLineTrafficCodeVertexAttribute)) {
+                    attr->setSharedRawData(bucket.trafficCodes, 0, 0, sizeof(float), gfx::AttributeDataType::Float);
+                }
+                if (bucket.pathDistances) {
+                    if (const auto& attr = vertexAttrs->set(idLinePathDistanceVertexAttribute)) {
+                        attr->setSharedRawData(
+                            bucket.pathDistances, 0, 0, sizeof(float), gfx::AttributeDataType::Float);
+                    }
                 }
             }
 #endif
@@ -362,9 +382,11 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
 #if MLN_RENDER_BACKEND_OPENGL
             const auto type = static_cast<LineLayerTweaker::LineType>(drawable.getType());
             if (type == LineLayerTweaker::LineType::Simple || type == LineLayerTweaker::LineType::Road) {
-                const auto atlas = evaluated.get<LineTrafficMarker>().constantOr(1.f) != 0.f
-                    ? paintParameters.staticData.trafficAtlas : nullptr;
-                if (drawable.getTexture(idLineTrafficAtlasTexture) != atlas) return false;
+                // A drawable keeps the code vector it was built with, so a new or dropped vector needs a new one.
+                const auto& attributes = drawable.getVertexAttributes();
+                const auto* codes = attributes ? attributes->get(idLineTrafficCodeVertexAttribute).get() : nullptr;
+                if ((codes ? codes->getSharedRawData().get() : nullptr) != bucket.trafficCodes.get()) return false;
+                if (drawable.getTexture(idLineTrafficAtlasTexture) != trafficAtlas(bucket)) return false;
             }
 #endif
             // An old tile list would keep old layouts of the other tiles alive.
@@ -399,12 +421,15 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
         propertiesAsUniforms.first.clear();
         propertiesAsUniforms.second.clear();
 #if MLN_RENDER_BACKEND_OPENGL
-        const bool trafficProfile = bucket.pathDistances && evaluated.get<LineTrafficMarker>().constantOr(1.f) != 0.f;
-        if (!trafficProfile) {
+        if (!bucket.trafficCodes) {
+            propertiesAsUniforms.first.emplace("a_traffic_code");
+            propertiesAsUniforms.second.emplace(idLineTrafficCodeVertexAttribute);
+        }
+        if (!bucket.trafficCodes || !bucket.pathDistances) {
             propertiesAsUniforms.first.emplace("a_path_distance");
             propertiesAsUniforms.second.emplace(idLinePathDistanceVertexAttribute);
         }
-        if (trafficProfile && !paintParameters.staticData.trafficAtlas) {
+        if (bucket.trafficCodes && bucket.pathDistances && !trafficAtlas(bucket)) {
             // This shader variant draws the traffic profile without sampling a marker texture.
             propertiesAsUniforms.first.emplace("a_no_traffic_atlas");
             propertiesAsUniforms.second.emplace(shaders::maxAttributeCountPerShader + 1);
@@ -534,12 +559,12 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
                 if (!unguarded && !bucket.prepareRoadGuardImage(context)) continue;
                 if (!lineRoadShaderGroup) lineRoadShaderGroup = shaders.getShaderGroup("LineRoadShader");
                 if (!lineRoadShaderGroup) continue;
-                vertexAttrs->readDataDrivenPaintProperties<LineRoadCasingColor, LineRoadFillWidth, LineRoadLength>(
+                vertexAttrs->readDataDrivenPaintProperties<LineRoadCasingColor,
+                                                           LineRoadFillWidth,
+                                                           LineRoadLength,
+                                                           LineRoadProfileRange,
+                                                           LineTrafficOrigin>(
                     paintPropertyBinders, evaluated, propertiesAsUniforms, idLineRoadCasingColorVertexAttribute);
-                vertexAttrs->readDataDrivenPaintProperties<LineTrafficLeftColor, LineRoadProfileRange>(
-                    paintPropertyBinders, evaluated, propertiesAsUniforms, idLineTrafficLeftColorVertexAttribute);
-                vertexAttrs->readDataDrivenPaintProperties<LineTrafficMarker, LineTrafficOrigin>(
-                    paintPropertyBinders, evaluated, propertiesAsUniforms, idLineTrafficMarkerVertexAttribute);
                 auto shader = lineRoadShaderGroup->getOrCreateShader(context, propertiesAsUniforms, posNormalAttribName);
                 if (!shader) continue;
                 gfx::Texture2DPtr texture;
@@ -560,11 +585,10 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
                 if (!unguarded) texture = bucket.roadGuardField->texture;
                 auto builder = createLineBuilder("lineRoad", std::move(shader));
 #if MLN_RENDER_BACKEND_OPENGL
-                if (evaluated.get<LineTrafficMarker>().constantOr(1.f) != 0.f && paintParameters.staticData.trafficAtlas)
-                    builder->setTexture(paintParameters.staticData.trafficAtlas, idLineTrafficAtlasTexture);
+                if (const auto atlas = trafficAtlas(bucket)) builder->setTexture(atlas, idLineTrafficAtlasTexture);
 #endif
                 builder->setTexture(texture, idLineImageTexture);
-                addAttributes(*builder, bucket, std::move(vertexAttrs));
+                addAttributes(*builder, bucket, std::move(vertexAttrs), true);
                 setSegments(builder, bucket);
                 builder->flush(context);
                 for (auto& drawable : builder->clearDrawables()) {
@@ -581,10 +605,8 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
             }
 
 #if MLN_RENDER_BACKEND_OPENGL
-            vertexAttrs->readDataDrivenPaintProperties<LineTrafficMarker, LineTrafficOrigin>(
-                paintPropertyBinders, evaluated, propertiesAsUniforms, idLineTrafficMarkerVertexAttribute);
-            vertexAttrs->readDataDrivenPaintProperties<LineTrafficLeftColor>(
-                paintPropertyBinders, evaluated, propertiesAsUniforms, idLineTrafficLeftColorVertexAttribute);
+            vertexAttrs->readDataDrivenPaintProperties<LineTrafficOrigin>(
+                paintPropertyBinders, evaluated, propertiesAsUniforms, idLineTrafficOriginVertexAttribute);
 #endif
             auto shader = lineShaderGroup->getOrCreateShader(context, propertiesAsUniforms, posNormalAttribName);
             if (!shader) {
@@ -593,12 +615,11 @@ void RenderLineLayer::update(gfx::ShaderRegistry& shaders,
 
             auto builder = createLineBuilder("line", std::move(shader));
 #if MLN_RENDER_BACKEND_OPENGL
-            if (evaluated.get<LineTrafficMarker>().constantOr(1.f) != 0.f && paintParameters.staticData.trafficAtlas)
-                builder->setTexture(paintParameters.staticData.trafficAtlas, idLineTrafficAtlasTexture);
+            if (const auto atlas = trafficAtlas(bucket)) builder->setTexture(atlas, idLineTrafficAtlasTexture);
 #endif
 
             // vertices, attributes and segments
-            addAttributes(*builder, bucket, std::move(vertexAttrs));
+            addAttributes(*builder, bucket, std::move(vertexAttrs), true);
             setSegments(builder, bucket);
 
             builder->flush(context);
