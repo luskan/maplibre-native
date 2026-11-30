@@ -103,11 +103,6 @@ layout (location = 9) in mediump vec2 a_width;
 layout (location = 10) in highp vec2 a_traffic_origin;
 #endif
 #ifndef HAS_UNIFORM_u_traffic_code
-out highp vec4 v_traffic_left;
-#ifdef HAS_UNIFORM_u_color
-out highp vec4 v_traffic_right;
-#endif
-
 // Palette entries 1 to 8 are packed in pairs like vertex colors, 0 means no color.
 highp vec4 traffic_color(int index) {
     if (index < 1 || index > 8) return vec4(0.0);
@@ -116,8 +111,14 @@ highp vec4 traffic_color(int index) {
 }
 #endif
 flat out highp float v_marker_column;
+#ifndef HAS_UNIFORM_u_traffic_code
+// The fragment shader decodes the side colors and edges from this code. On some GPUs one flat
+// value costs much less memory than the colors and edges as varyings.
+flat out highp int v_traffic_code;
+#else
 flat out highp vec4 v_traffic_outline;
 flat out highp vec4 v_traffic_edges;
+#endif
 out highp float v_marker_phase;
 
 void main() {
@@ -191,16 +192,10 @@ mediump float width = u_width;
         width = a_traffic_code > 0.0 ? u_traffic_widths[category / 4][category % 4]
             * (slot >= 4 ? u_traffic_scales.y : u_traffic_scales.x) : 0.0;
     }
-    bool split = ((max(marker - 1, 0) / 8) % 2) != 0;
-    v_traffic_edges = vec4(speedProfile ? 1.0 : 0.0,
-        split ? u_traffic_insets.y : u_traffic_insets.x, split ? u_traffic_insets.z : -1.0, u_traffic_insets.w);
-    v_traffic_outline = u_traffic_outline;
     bool colored = speedProfile && a_traffic_code > 0.0;
-    v_traffic_left = colored ? traffic_color(code % 16) : vec4(0.0);
+    v_traffic_code = a_traffic_code > 0.0 ? code : -code;
+#ifndef HAS_UNIFORM_u_color
     highp vec4 right_color = colored ? traffic_color((code / 16) % 16) : vec4(0.0);
-#ifdef HAS_UNIFORM_u_color
-    v_traffic_right = right_color;
-#else
     if (right_color.a > 0.0) color = right_color;
 #endif
 #else
@@ -258,6 +253,25 @@ mediump float width = u_width;
     highp float u_traffic_origin;
 };
 
+#ifndef HAS_UNIFORM_u_traffic_code
+layout (std140) uniform GlobalPaintParamsUBO {
+    highp vec2 u_pattern_atlas_texsize;
+    highp vec2 u_units_to_pixels;
+    highp vec2 u_world_size;
+    highp float u_camera_to_center_distance;
+    highp float u_symbol_fade_change;
+    highp float u_aspect_ratio;
+    highp float u_pixel_ratio;
+    highp float u_map_zoom;
+    lowp float global_pad1;
+    highp vec4 u_traffic_widths[5];
+    highp vec4 u_traffic_scales;
+    highp vec4 u_traffic_outline;
+    highp vec4 u_traffic_insets;
+    highp vec4 u_traffic_palette[4];
+};
+#endif
+
 in vec2 v_width2;
 in vec2 v_normal;
 in float v_gamma_scale;
@@ -275,15 +289,24 @@ in lowp float opacity;
 #if !defined(HAS_UNIFORM_u_traffic_code) && !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)
 uniform highp sampler2D u_traffic_atlas;
 #endif
-#ifndef HAS_UNIFORM_u_traffic_code
-in highp vec4 v_traffic_left;
-#ifdef HAS_UNIFORM_u_color
-in highp vec4 v_traffic_right;
-#endif
-#endif
 flat in highp float v_marker_column;
+#ifndef HAS_UNIFORM_u_traffic_code
+flat in highp int v_traffic_code;
+
+// The palette lookup of the vertex shader. It copies decode_color of the vertex prelude in highp,
+// because the fragment default precision is mediump.
+highp vec4 traffic_color(highp int index) {
+    if (index < 1 || index > 8) return vec4(0.0);
+    highp vec4 pair = u_traffic_palette[(index - 1) / 2];
+    highp ivec2 encoded = ivec2(index % 2 == 1 ? pair.xy : pair.zw);
+    highp ivec2 high = encoded / 256;
+    highp vec4 unpacked = vec4(high.x, encoded.x - high.x * 256, high.y, encoded.y - high.y * 256);
+    return unpacked / 255.0;
+}
+#else
 flat in highp vec4 v_traffic_outline;
 flat in highp vec4 v_traffic_edges;
+#endif
 in highp float v_marker_phase;
 
 void main() {
@@ -297,10 +320,20 @@ lowp float blur = u_blur;
 lowp float opacity = u_opacity;
 #endif
 #ifndef HAS_UNIFORM_u_traffic_code
-    highp vec4 traffic_left_color = v_traffic_left;
+    // The same decode as in the vertex shader.
+    highp int code = abs(v_traffic_code);
+    highp int marker = code / 256;
+    bool speedProfile = marker > 0 && u_traffic_scales.z > 0.0;
+    bool split = ((max(marker - 1, 0) / 8) % 2) != 0;
+    bool colored = speedProfile && v_traffic_code > 0;
+    highp vec4 traffic_left_color = colored ? traffic_color(code % 16) : vec4(0.0);
 #ifdef HAS_UNIFORM_u_color
-    if (v_traffic_right.a > 0.0) color = v_traffic_right;
+    highp vec4 traffic_right_color = colored ? traffic_color((code / 16) % 16) : vec4(0.0);
+    if (traffic_right_color.a > 0.0) color = traffic_right_color;
 #endif
+    // Named like the flat input of variant A, which this variant does not have.
+    highp vec4 v_traffic_edges = vec4(speedProfile ? 1.0 : 0.0,
+        split ? u_traffic_insets.y : u_traffic_insets.x, split ? u_traffic_insets.z : -1.0, u_traffic_insets.w);
 #else
     highp vec4 traffic_left_color = vec4(0.0);
 #endif
@@ -326,7 +359,7 @@ lowp float opacity = u_opacity;
             ? clamp(0.5 + ((1.0 - transverse) * 0.5 - v_traffic_edges.y) * v_traffic_edges.w, 0.0, 1.0) : 1.0;
         if (v_traffic_edges.z > 0.0)
             paint = min(paint, clamp(0.5 + (transverse * 0.5 - v_traffic_edges.z) * v_traffic_edges.w, 0.0, 1.0));
-        side_color = mix(v_traffic_outline, side_color, paint);
+        side_color = mix(u_traffic_outline, side_color, paint);
     }
 #endif
 #if !defined(HAS_UNIFORM_u_traffic_code) && !defined(HAS_UNIFORM_u_path_distance) && !defined(HAS_UNIFORM_u_no_traffic_atlas)

@@ -76,11 +76,6 @@ out highp float v_linesofar;
 
 #pragma mapbox: define highp float traffic_origin
 #ifndef HAS_UNIFORM_u_traffic_code
-out highp vec4 v_traffic_left;
-#ifdef HAS_UNIFORM_u_color
-out highp vec4 v_traffic_right;
-#endif
-
 // Palette entries 1 to 8 are packed in pairs like vertex colors, 0 means no color.
 highp vec4 traffic_color(int index) {
     if (index < 1 || index > 8) return vec4(0.0);
@@ -89,8 +84,14 @@ highp vec4 traffic_color(int index) {
 }
 #endif
 flat out highp float v_marker_column;
+#ifndef HAS_UNIFORM_u_traffic_code
+// The fragment shader decodes the side colors and edges from this code. On some GPUs one flat
+// value costs much less memory than the colors and edges as varyings.
+flat out highp int v_traffic_code;
+#else
 flat out highp vec4 v_traffic_outline;
 flat out highp vec4 v_traffic_edges;
+#endif
 out highp float v_marker_phase;
 
 void main() {
@@ -136,16 +137,10 @@ void main() {
         width = a_traffic_code > 0.0 ? u_traffic_widths[category / 4][category % 4]
             * (slot >= 4 ? u_traffic_scales.y : u_traffic_scales.x) : 0.0;
     }
-    bool split = ((max(marker - 1, 0) / 8) % 2) != 0;
-    v_traffic_edges = vec4(speedProfile ? 1.0 : 0.0,
-        split ? u_traffic_insets.y : u_traffic_insets.x, split ? u_traffic_insets.z : -1.0, u_traffic_insets.w);
-    v_traffic_outline = u_traffic_outline;
     bool colored = speedProfile && a_traffic_code > 0.0;
-    v_traffic_left = colored ? traffic_color(code % 16) : vec4(0.0);
+    v_traffic_code = a_traffic_code > 0.0 ? code : -code;
+#ifndef HAS_UNIFORM_u_color
     highp vec4 right_color = colored ? traffic_color((code / 16) % 16) : vec4(0.0);
-#ifdef HAS_UNIFORM_u_color
-    v_traffic_right = right_color;
-#else
     if (right_color.a > 0.0) color = right_color;
 #endif
 #else
