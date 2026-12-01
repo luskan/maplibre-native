@@ -32,6 +32,10 @@ LineBucket::LineBucket(LineBucket::PossiblyEvaluatedLayoutProperties layout_,
     const float role = layout.get<LineTrafficRole>();
     trafficRole = role == 1.f ? 1 : role == 2.f ? 2 : 0;
     if (trafficRole == 1) pathDistances = std::make_shared<gfx::VertexVector<float>>();
+    // Layers of one bucket agree on the guard, it is part of their layout difference.
+    roadGuardRequired =
+        layout.get<LineRoadComposite>() && !layerPaintProperties.empty() &&
+        static_cast<const LineLayerProperties&>(*layerPaintProperties.begin()->second).layerImpl().hasRoadGuard();
 #endif
     for (const auto& pair : layerPaintProperties) {
         paintPropertyBinders.emplace(
@@ -130,7 +134,7 @@ bool LineBucket::prepareRoadGuardImage(gfx::Context& context) {
     static std::mutex mutex;
     static std::map<Key, std::weak_ptr<RoadGuardField>> fields;
     std::lock_guard lock(mutex);
-    if (!roadGuardTableSeen || roadGuardTableInvalid) return false;
+    if (!hasRoadGuardTable()) return false;
     if (roadGuardField) return true;
     for (auto it = fields.begin(); it != fields.end();) {
         if (it->second.expired()) it = fields.erase(it);
@@ -262,7 +266,8 @@ void LineBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
 }
 
 bool LineBucket::hasData() const {
-    return !segments.empty();
+    // A guarded road composite is never drawn without its table, so the layout drops its bucket.
+    return !segments.empty() && (!roadGuardRequired || hasRoadGuardTable());
 }
 
 namespace {

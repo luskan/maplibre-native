@@ -14,6 +14,9 @@ public:
     bool hasLayoutDifference(const Layer::Impl&) const override;
     void stringifyLayout(rapidjson::Writer<rapidjson::StringBuffer>&) const override;
 
+    // True when the road guard width is not the constant 0. A zoom function counts even where it reaches 0.
+    bool hasRoadGuard() const;
+
     expression::Dependency getDependencies() const noexcept override {
         return layout.getDependencies() | paint.getDependencies();
     }

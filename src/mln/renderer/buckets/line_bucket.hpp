@@ -114,6 +114,7 @@ public:
         gfx::Texture2DPtr texture;
     };
     bool prepareRoadGuardImage(gfx::Context&);
+    bool hasRoadGuardTable() const { return roadGuardTableSeen && !roadGuardTableInvalid; }
     std::shared_ptr<RoadGuardField> roadGuardField;
     std::array<float, 4> roadGuardRect{};
     static constexpr float maxRoadGuardDistance = 2048.0f;
@@ -131,6 +132,8 @@ private:
     std::vector<Point<double>> roadGuards;
     std::string roadGuardKey;
     CanonicalTileID roadGuardTile{0, 0, 0};
+    // A road composite with a guard draws only with a valid guard table.
+    bool roadGuardRequired = false;
     bool roadGuardTableSeen = false;
     bool roadGuardTableInvalid = false;
 };
