@@ -108,6 +108,7 @@ public:
     std::shared_ptr<FeatureIndex> getFeatureIndex() const;
 
     void setFeatureState(const LayerFeatureStates&, FeatureStateUpdate) override;
+    void releaseFeatureStateData() override;
 
 protected:
     virtual bool acceptsPendingDataResult() const { return true; }

@@ -713,4 +713,21 @@ void GeometryTile::setFeatureState(const LayerFeatureStates& states, FeatureStat
     }
 }
 
+void GeometryTile::releaseFeatureStateData() {
+    if (!layoutResult) {
+        return;
+    }
+    bool released = false;
+    for (const auto& [layerID, renderData] : layoutResult->layerRenderData) {
+        // A bucket shared by several layers reports its release only once.
+        if (renderData.bucket) {
+            released |= renderData.bucket->releaseFeatureStateData();
+        }
+    }
+    // With version 0 the next frame that draws the tile sends it the whole state.
+    if (released) {
+        featureStateVersion = 0;
+    }
+}
+
 } // namespace mln

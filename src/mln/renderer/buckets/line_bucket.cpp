@@ -330,6 +330,21 @@ void LineBucket::update(const FeatureStates& states,
     }
 }
 
+bool LineBucket::releaseFeatureStateData() {
+    // A GL drawable keeps a raw pointer to the buffer, so it can go only when no drawable holds the vector.
+    // The CPU copy stays and builds the buffer again.
+    if (pathDistances && pathDistances.use_count() == 1 && pathDistances->getBuffer()) {
+        pathDistances->setBuffer({});
+    }
+    if (!trafficCodes) {
+        return false;
+    }
+    // Drawables that still hold the codes keep them until they are removed.
+    trafficCodes.reset();
+    trafficNonZeroRanges = 0;
+    return true;
+}
+
 void LineBucket::layoutDone() {
     trafficRanges.finish();
     trafficVertexCount = static_cast<uint32_t>(vertices.elements());

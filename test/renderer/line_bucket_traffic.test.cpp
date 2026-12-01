@@ -322,3 +322,56 @@ TEST(LineBucketTraffic, RemovalAndSetBeforeOneRenderLoseTheSet) {
     renderFrame(state, tile);
     EXPECT_EQ(expected(*bucket, {{10, 19}}), codes(*bucket));
 }
+
+// A tile that is not drawn drops its codes. The tile then gets a snapshot, which builds them again.
+TEST(LineBucketTraffic, ReleaseDropsTheCodesUntilTheNextSnapshot) {
+    const auto bucket = makeBucket(1,
+                                   {{FeatureIdentifier(uint64_t{10}), line(0)},
+                                    {FeatureIdentifier(uint64_t{20}), line(100)},
+                                    {FeatureIdentifier(uint64_t{10}), line(200)}});
+    EXPECT_FALSE(bucket->releaseFeatureStateData());
+
+    const FeatureStates states{{"10", code(17)}, {"20", code(18)}};
+    apply(*bucket, states, FeatureStateUpdate::Snapshot);
+    ASSERT_TRUE(bucket->trafficCodes);
+    // A drawable that still holds the codes keeps drawing them until it is removed.
+    const auto drawable = bucket->trafficCodes;
+    EXPECT_TRUE(bucket->releaseFeatureStateData());
+    EXPECT_FALSE(bucket->trafficCodes);
+    EXPECT_EQ(expected(*bucket, {{10, 17}, {20, 18}}), drawable->vector());
+    // A second release, for example by the other layer of a shared bucket, finds nothing.
+    EXPECT_FALSE(bucket->releaseFeatureStateData());
+
+    apply(*bucket, states, FeatureStateUpdate::Snapshot);
+    ASSERT_TRUE(bucket->trafficCodes);
+    EXPECT_NE(drawable.get(), bucket->trafficCodes.get());
+    EXPECT_EQ(expected(*bucket, {{10, 17}, {20, 18}}), codes(*bucket));
+    // The count of ranges with a code starts again from 0, so removing all codes drops the vector.
+    apply(*bucket, {{"10", {}}, {"20", {}}}, FeatureStateUpdate::Delta);
+    EXPECT_FALSE(bucket->trafficCodes);
+
+    const auto hidden = makeBucket(2, {{FeatureIdentifier(uint64_t{10}), line(0)}});
+    apply(*hidden, {{"10", code(17)}}, FeatureStateUpdate::Snapshot);
+    EXPECT_TRUE(hidden->releaseFeatureStateData());
+    EXPECT_FALSE(hidden->trafficCodes);
+}
+
+// The path distances stay on the CPU, their GL buffer goes only when no drawable uses the vector.
+TEST(LineBucketTraffic, ReleaseFreesThePathDistanceBufferWithoutOtherHolders) {
+    const auto bucket = makeBucket(1, {{FeatureIdentifier(uint64_t{10}), line(0)}});
+    ASSERT_TRUE(bucket->pathDistances);
+    const auto distances = bucket->pathDistances->vector();
+    ASSERT_EQ(bucket->vertices.elements(), distances.size());
+    EXPECT_FALSE(bucket->releaseFeatureStateData());
+
+    bucket->pathDistances->setBuffer(std::make_unique<gfx::VertexBufferBase>());
+    {
+        const auto drawable = bucket->pathDistances;
+        EXPECT_FALSE(bucket->releaseFeatureStateData());
+        EXPECT_TRUE(bucket->pathDistances->getBuffer());
+    }
+    // Freeing the buffer is not a release of state data, the tile needs no snapshot for it.
+    EXPECT_FALSE(bucket->releaseFeatureStateData());
+    EXPECT_FALSE(bucket->pathDistances->getBuffer());
+    EXPECT_EQ(distances, bucket->pathDistances->vector());
+}

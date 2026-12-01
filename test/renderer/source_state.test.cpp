@@ -108,6 +108,35 @@ TEST(SourceFeatureState, CoalesceChanges) {
     EXPECT_EQ(Value(true), a.applied[2]["layer"]["3"]["hover"]);
 }
 
+// A tile that freed its state data while it was not drawn is back at version 0 and gets the whole state.
+TEST(SourceFeatureState, TileAtVersionZeroGetsASnapshot) {
+    SourceFeatureState state;
+    StubTile a({1, 0, 0});
+    const std::optional<std::string> layer{"layer"};
+
+    state.updateState(layer, "1", {{"hover", true}});
+    renderFrame(state, {&a});
+    renderFrame(state, {&a});
+    ASSERT_EQ(1u, a.applied.size());
+
+    // Without changes in the frame.
+    a.featureStateVersion = 0;
+    renderFrame(state, {&a});
+    ASSERT_EQ(2u, a.applied.size());
+    EXPECT_EQ(FeatureStateUpdate::Snapshot, a.updates[1]);
+    EXPECT_EQ(Value(true), a.applied[1]["layer"]["1"]["hover"]);
+    renderFrame(state, {&a});
+    EXPECT_EQ(2u, a.applied.size());
+
+    // With a change in the frame.
+    a.featureStateVersion = 0;
+    state.updateState(layer, "2", {{"hover", true}});
+    renderFrame(state, {&a});
+    ASSERT_EQ(3u, a.applied.size());
+    EXPECT_EQ(FeatureStateUpdate::Snapshot, a.updates[2]);
+    EXPECT_EQ(2u, a.applied[2]["layer"].size());
+}
+
 TEST(SourceFeatureState, SkipsRepeatedValuesAndPublishesWholeChangedFeature) {
     SourceFeatureState state;
     StubTile a({1, 0, 0});

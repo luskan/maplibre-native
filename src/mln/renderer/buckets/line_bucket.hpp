@@ -51,6 +51,8 @@ public:
                 const ImagePositions&,
                 FeatureStateUpdate) override;
 
+    bool releaseFeatureStateData() override;
+
     /*
      * @param p vertex position
      * @param e extrude normal
@@ -97,7 +99,8 @@ public:
     const std::shared_ptr<VertexVector> sharedVertices = std::make_shared<VertexVector>();
     VertexVector& vertices = *sharedVertices;
     std::shared_ptr<gfx::VertexVector<float>> pathDistances;
-    // One traffic code per vertex. It exists only while some range has a non zero code, it is never resized.
+    // One traffic code per vertex. It exists only while some range has a non zero code and the tile is drawn or held
+    // for fading, it is never resized.
     std::shared_ptr<gfx::VertexVector<float>> trafficCodes;
     FeatureRangeTable trafficRanges;
 

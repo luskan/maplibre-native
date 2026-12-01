@@ -261,6 +261,8 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
     if (!needsRendering) {
         updateTraceView({});
         for (auto& entry : tiles) {
+            // No tile is drawn now, layers that skip prepare can still hold them.
+            entry.second->releaseFeatureStateData();
             if (!needsRelayout) {
                 // These tiles are invisible, we set optional necessity
                 // for them and thus suppress network requests on
@@ -514,6 +516,8 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
                 // If it requires re-layout, discard it asynchronously, otherwise keep it in the cache
                 const auto key = tilesIt->first;
                 if (std::unique_ptr<Tile> tile = std::move(tiles.extract(tilesIt++).mapped())) {
+                    // Layers that skip prepare can keep the tile alive after this.
+                    tile->releaseFeatureStateData();
                     if (needsRelayout) {
                         cache.deferredRelease(std::move(tile));
                     } else {
@@ -526,6 +530,22 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
                     ++tilesIt;
                 }
                 ++retainIt;
+            }
+        }
+    }
+
+    // Kept tiles that are not drawn in this frame, prefetch tiles and old fallbacks, free their state data. Compare
+    // the tiles, an overscaled tile can be drawn under another id.
+    {
+        std::vector<const Tile*> drawn;
+        drawn.reserve(renderedTiles.size());
+        for (const auto& entry : renderedTiles) {
+            drawn.push_back(&entry.second.get());
+        }
+        std::ranges::sort(drawn);
+        for (auto& entry : tiles) {
+            if (!std::ranges::binary_search(drawn, entry.second.get())) {
+                entry.second->releaseFeatureStateData();
             }
         }
     }

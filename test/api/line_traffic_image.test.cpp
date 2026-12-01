@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -31,6 +32,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <thread>
 
 using namespace mln;
 
@@ -534,4 +536,215 @@ TEST(LineTrafficUpload, OneRoadUploadsItsCodes) {
     EXPECT_EQ(static_cast<int>(4 * (3 * 7 * straightRoadVertices + 2 * crossingPieceVertices)),
               idle.vertexMemory - cleared.vertexMemory);
     EXPECT_EQ(cleared.vertexMemory, render().vertexMemory);
+}
+
+namespace {
+
+// Code and path distance bytes of all buckets, the casing has no path distances.
+constexpr int codeBytes = static_cast<int>(4 * (3 * 7 * straightRoadVertices + 2 * crossingPieceVertices));
+constexpr int pathBytes = static_cast<int>(4 * (2 * 7 * straightRoadVertices + 2 * crossingPieceVertices));
+const std::array<std::string, 4> roadLayers{
+    "primary-casing", "primary-fill", "primary-composite", "primary-crossing-fill"};
+
+// Continuous mode as in the app, with frames drawn one by one. A tile that stops being drawn is first held for two
+// placements, without placement transitions that is two frames.
+class ContinuousTraffic {
+public:
+    struct Frame {
+        PremultipliedImage image;
+        int vertexMemory;
+        int vertexBuffers;
+    };
+
+    ContinuousTraffic()
+        : frontend(imageSize,
+                   1,
+                   gfx::HeadlessBackend::SwapBehaviour::NoFlush,
+                   gfx::ContextMode::Unique,
+                   std::nullopt,
+                   /*invalidateOnUpdate=*/false),
+          map(frontend,
+              MapObserver::nullObserver(),
+              MapOptions().withMapMode(MapMode::Continuous).withSize(imageSize),
+              ResourceOptions().withCachePath(":memory:").withAssetPath("test/fixtures/api/assets")) {
+        map.getStyle().loadJSON(styleJSON(true));
+        map.getStyle().setTransitionOptions(style::TransitionOptions{std::nullopt, std::nullopt, false});
+        static_cast<style::GeoJSONSource*>(map.getStyle().getSource("roads"))->setGeoJSON(roads());
+        goHome();
+        renderer().setLineTrafficPaint(trafficPaint());
+        renderer().setLineTrafficAtlas(markAtlas(), true);
+        // States set before the first frame would be lost, the renderer has no source yet.
+        settle();
+    }
+
+    Renderer& renderer() { return *frontend.getRenderer(); }
+    void goHome() { map.jumpTo(CameraOptions().withCenter(at(256, 128)).withZoom(16.0)); }
+    // Sixteen tiles to the east, where the roads source has no features.
+    void goAway() { map.jumpTo(CameraOptions().withCenter(at(256 + 16 * 512, 128)).withZoom(16.0)); }
+    void setStates() {
+        for (const auto& [id, traffic] : states) setTraffic(renderer(), id, traffic);
+    }
+
+    // Each frame gets new update parameters with the current time, as the app does.
+    Frame frame() {
+        map.triggerRepaint();
+        loop.runOnce();
+        frontend.renderFrame();
+        gfx::BackendScope scope{*frontend.getBackend()};
+        const auto& stats = frontend.getBackend()->getContext().renderingStats();
+        return {frontend.readStillImage(), stats.memVertexBuffers, stats.numVertexBuffers};
+    }
+
+    // Frames until the view is loaded, then two more for the releases of the last frames.
+    Frame settle() {
+        frame();
+        for (int i = 0; i < 2000 && !map.isFullyLoaded(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            frame();
+        }
+        EXPECT_TRUE(map.isFullyLoaded());
+        frame();
+        return frame();
+    }
+
+    util::RunLoop loop;
+    HeadlessFrontend frontend;
+    Map map;
+};
+
+} // namespace
+
+// A tile that is not drawn frees its codes and path distance buffers. Drawn again it gets the whole state back.
+TEST(LineTrafficRelease, CameraAwayAndBack) {
+    ContinuousTraffic t;
+    const auto clean = t.settle();
+    t.goAway();
+    const auto cleanAway = t.settle();
+    t.goHome();
+    EXPECT_EQ(clean.vertexMemory, t.settle().vertexMemory);
+
+    t.setStates();
+    const auto home = t.settle();
+    EXPECT_EQ(codeBytes + pathBytes, home.vertexMemory - clean.vertexMemory);
+    EXPECT_EQ(4 + 3, home.vertexBuffers - clean.vertexBuffers);
+    EXPECT_GT(differing(clean.image, home.image), 0u);
+    setTraffic(t.renderer(), splitRoad, {7, 5, marker(0, false, true)});
+    const auto swapped = t.settle();
+    EXPECT_GT(differing(home.image, swapped.image), 0u);
+    setTraffic(t.renderer(), splitRoad, states[0].second);
+    EXPECT_EQ(0u, differing(home.image, t.settle().image));
+
+    // The line layers drop the drawables of the tile while it is held for fading, when the hold ends the tile goes
+    // into the cache with its codes and path distance buffers freed.
+    t.goAway();
+    const auto away = t.settle();
+    EXPECT_EQ(cleanAway.vertexMemory, away.vertexMemory);
+    EXPECT_EQ(cleanAway.vertexBuffers, away.vertexBuffers);
+
+    t.goHome();
+    const auto back = t.settle();
+    EXPECT_EQ(0u, differing(home.image, back.image));
+    EXPECT_EQ(home.vertexMemory, back.vertexMemory);
+    EXPECT_EQ(home.vertexBuffers, back.vertexBuffers);
+
+    // A state that changes while the tile is away arrives when it is drawn again.
+    t.goAway();
+    t.settle();
+    setTraffic(t.renderer(), splitRoad, {7, 5, marker(0, false, true)});
+    t.settle();
+    t.goHome();
+    const auto changed = t.settle();
+    EXPECT_EQ(0u, differing(swapped.image, changed.image));
+    EXPECT_EQ(home.vertexMemory, changed.vertexMemory);
+}
+
+// No layer of the source can draw at this zoom, so the tiles go into the cache. The layers that skip prepare keep
+// their drawables and with them the old codes and path distances.
+TEST(LineTrafficRelease, SourceOutOfZoomAndBack) {
+    ContinuousTraffic t;
+    t.setStates();
+    const auto home = t.settle();
+    setTraffic(t.renderer(), splitRoad, {7, 5, marker(0, false, true)});
+    const auto swapped = t.settle();
+    setTraffic(t.renderer(), splitRoad, states[0].second);
+    EXPECT_EQ(0u, differing(home.image, t.settle().image));
+
+    const auto setMinZoom = [&](float zoom) {
+        for (const auto& id : roadLayers) t.map.getStyle().getLayer(id)->setMinZoom(zoom);
+    };
+    setMinZoom(18.0f);
+    const auto hidden = t.settle();
+    EXPECT_EQ(0, count(hidden.image, fillColor) + count(hidden.image, casingColor));
+    EXPECT_EQ(home.vertexMemory, hidden.vertexMemory);
+    setMinZoom(0.0f);
+    const auto shown = t.settle();
+    EXPECT_EQ(0u, differing(home.image, shown.image));
+    EXPECT_EQ(home.vertexMemory, shown.vertexMemory);
+    EXPECT_EQ(home.vertexBuffers, shown.vertexBuffers);
+
+    setMinZoom(18.0f);
+    t.settle();
+    setTraffic(t.renderer(), splitRoad, {7, 5, marker(0, false, true)});
+    t.settle();
+    setMinZoom(0.0f);
+    const auto changed = t.settle();
+    EXPECT_EQ(0u, differing(swapped.image, changed.image));
+    EXPECT_EQ(home.vertexMemory, changed.vertexMemory);
+}
+
+// The source draws nothing while the camera moves, so the tile goes into the cache. When the layers show again
+// elsewhere their old drawables go and the codes go with them, the path distance buffer stays in the cached tile.
+TEST(LineTrafficRelease, SourceHiddenWhileMoving) {
+    ContinuousTraffic t;
+    t.goAway();
+    const auto cleanAway = t.settle();
+    t.goHome();
+    t.settle();
+    t.setStates();
+    t.settle();
+    const auto setMinZoom = [&](float zoom) {
+        for (const auto& id : roadLayers) t.map.getStyle().getLayer(id)->setMinZoom(zoom);
+    };
+    setMinZoom(18.0f);
+    t.settle();
+    t.goAway();
+    t.settle();
+    setMinZoom(0.0f);
+    const auto shown = t.settle();
+    EXPECT_EQ(pathBytes, shown.vertexMemory - cleanAway.vertexMemory);
+    EXPECT_EQ(3, shown.vertexBuffers - cleanAway.vertexBuffers);
+}
+
+// Hidden layers lay the tiles out again, the old tiles are released before they go.
+TEST(LineTrafficRelease, HiddenLayersAndBack) {
+    ContinuousTraffic t;
+    t.setStates();
+    const auto home = t.settle();
+    setTraffic(t.renderer(), splitRoad, {7, 5, marker(0, false, true)});
+    const auto swapped = t.settle();
+    setTraffic(t.renderer(), splitRoad, states[0].second);
+    EXPECT_EQ(0u, differing(home.image, t.settle().image));
+
+    const auto setVisible = [&](bool visible) {
+        for (const auto& id : roadLayers) {
+            t.map.getStyle().getLayer(id)->setVisibility(visible ? style::VisibilityType::Visible
+                                                                 : style::VisibilityType::None);
+        }
+    };
+    setVisible(false);
+    t.settle();
+    setVisible(true);
+    const auto shown = t.settle();
+    EXPECT_EQ(0u, differing(home.image, shown.image));
+    EXPECT_EQ(home.vertexMemory, shown.vertexMemory);
+    EXPECT_EQ(home.vertexBuffers, shown.vertexBuffers);
+
+    setVisible(false);
+    t.settle();
+    setTraffic(t.renderer(), splitRoad, {7, 5, marker(0, false, true)});
+    t.settle();
+    setVisible(true);
+    const auto changed = t.settle();
+    EXPECT_EQ(0u, differing(swapped.image, changed.image));
+    EXPECT_EQ(home.vertexMemory, changed.vertexMemory);
 }

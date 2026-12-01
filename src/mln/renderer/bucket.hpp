@@ -53,6 +53,9 @@ public:
                         const ImagePositions&,
                         FeatureStateUpdate) {}
 
+    // Frees state data that only a drawn tile needs. Returns true when the next state must be a snapshot.
+    virtual bool releaseFeatureStateData() { return false; }
+
     // As long as this bucket has a Prepare render pass, this function is
     // getting called. Typically, this only happens once when the bucket is
     // being rendered for the first time.

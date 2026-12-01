@@ -144,6 +144,8 @@ public:
     virtual void performedFadePlacement() {}
 
     virtual void setFeatureState(const LayerFeatureStates&, FeatureStateUpdate) {}
+    // Called for a tile that is not drawn. If it freed state data, it gets the whole state when it is drawn again.
+    virtual void releaseFeatureStateData() {}
     // New buckets start at zero and receive a full source state.
     uint64_t featureStateVersion = 0;
 
