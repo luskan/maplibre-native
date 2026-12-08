@@ -233,4 +233,11 @@ modifiedReferenceSpec["layout_symbol"]["symbol-screen-space"] = {
     "doc": "Internal use only"
 };
 
+modifiedReferenceSpec["layout_symbol"]["icon-perspective-full"] = {
+    "type": "boolean",
+    "default": false,
+    "property-type": "data-constant",
+    "doc": "Scale viewport pitched icons by the full camera distance ratio in pitched views, also with icon-offset. Used for AutoMapa traffic lights on OpenGL."
+};
+
 export default modifiedReferenceSpec;

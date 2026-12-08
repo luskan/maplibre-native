@@ -39,7 +39,7 @@ layout (std140) uniform SymbolDrawableUBO {
     bool u_pitch_with_map;
     bool u_is_size_zoom_constant;
     bool u_is_size_feature_constant;
-    bool u_is_offset;
+    int u_is_offset;
 
     highp float u_size_t; // used to interpolate between zoom stops when size is a composite function
     highp float u_size; // used when size is both zoom and feature constant
@@ -116,8 +116,11 @@ lowp float opacity = u_opacity;
             0.0, // Prevents oversized near-field symbols in pitched/overzoomed tiles
             4.0);
 
-    if (!u_is_offset) {
+    // AutoMapa: 1 keeps the size of icon-offset symbols, 2 is icon-perspective-full and scales by the whole ratio.
+    if (u_is_offset == 0) {
         size *= perspective_ratio;
+    } else if (u_is_offset == 2) {
+        size *= clamp(distance_ratio, 0.0, 4.0);
     }
 
     float fontScale = u_is_text_prop ? size / 24.0 : size;

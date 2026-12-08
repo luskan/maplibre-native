@@ -911,7 +911,8 @@ void RenderSymbolLayer::update(gfx::ShaderRegistry& shaders,
                     /*.rotationAlignment=*/values.rotationAlignment,
                     /*.placement=*/bucketLayout.get<SymbolPlacement>(),
                     /*.textFit=*/bucketLayout.get<IconTextFit>(),
-                    /*.isOffset=*/isOffset));
+                    /*.isOffset=*/isOffset,
+                    /*.fullPerspective=*/!isText && bucketLayout.get<IconPerspectiveFull>()));
 
                 tileLayerGroup->addDrawable(passes, tileID, std::move(drawable));
                 ++stats.drawablesAdded;

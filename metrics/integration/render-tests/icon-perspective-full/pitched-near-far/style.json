@@ -1,0 +1,66 @@
+{
+  "version": 8,
+  "metadata": {
+    "test": {
+      "width": 512,
+      "height": 512,
+      "description": "Icons with icon-perspective-full scale by the whole camera distance ratio in a pitched view, also with icon-offset, and their collision boxes follow. The near icon is bigger than the default ratio would make it, so the near label touches it and is hidden. The far icon is smaller, so the far label is clear of it and is shown."
+    }
+  },
+  "center": [0, 0],
+  "zoom": 14,
+  "pitch": 60,
+  "sources": {
+    "points": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {"off": [4.73, 0]},
+            "geometry": {"type": "Point", "coordinates": [0.0000215, 0.0313]}
+          },
+          {
+            "type": "Feature",
+            "properties": {"off": [5.94, 0]},
+            "geometry": {"type": "Point", "coordinates": [0.0000215, -0.011]}
+          }
+        ]
+      }
+    }
+  },
+  "glyphs": "local://glyphs/{fontstack}/{range}.pbf",
+  "sprite": "local://sprites/sprite",
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {"background-color": "#cccccc"}
+    },
+    {
+      "id": "labels",
+      "type": "symbol",
+      "source": "points",
+      "layout": {
+        "text-field": "Label",
+        "text-font": ["Open Sans Semibold", "Arial Unicode MS Bold"],
+        "text-size": 16,
+        "text-anchor": "left",
+        "text-offset": ["get", "off"]
+      }
+    },
+    {
+      "id": "full-perspective-icons",
+      "type": "symbol",
+      "source": "points",
+      "layout": {
+        "icon-image": "fav-bank-18",
+        "icon-size": 6,
+        "icon-offset": [0, 0],
+        "icon-perspective-full": true,
+        "icon-allow-overlap": true
+      }
+    }
+  ]
+}

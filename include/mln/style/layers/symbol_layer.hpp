@@ -57,6 +57,10 @@ public:
     const PropertyValue<Padding>& getIconPadding() const;
     void setIconPadding(const PropertyValue<Padding>&);
 
+    static PropertyValue<bool> getDefaultIconPerspectiveFull();
+    const PropertyValue<bool>& getIconPerspectiveFull() const;
+    void setIconPerspectiveFull(const PropertyValue<bool>&);
+
     static PropertyValue<AlignmentType> getDefaultIconPitchAlignment();
     const PropertyValue<AlignmentType>& getIconPitchAlignment() const;
     void setIconPitchAlignment(const PropertyValue<AlignmentType>&);

@@ -12,6 +12,7 @@
 
 #include <mln/renderer/buckets/symbol_bucket.hpp> // For PlacedSymbol: pull out to another location
 
+#include <algorithm>
 #include <cmath>
 
 namespace mln {
@@ -158,6 +159,7 @@ std::pair<bool, bool> CollisionIndex::placeFeature(
     const bool allowOverlap,
     const bool pitchWithMap,
     const bool ignorePerspective,
+    const bool fullPerspective,
     const bool collisionDebug,
     const std::optional<CollisionBoundaries>& avoidEdges,
     const std::optional<std::function<bool(const RefIndexedSubfeature&)>>& collisionGroupPredicate,
@@ -166,7 +168,7 @@ std::pair<bool, bool> CollisionIndex::placeFeature(
     if (!feature.alongLine) {
         const CollisionBox& box = feature.boxes.front();
         auto collisionBoundaries = getProjectedCollisionBoundaries(
-            posMatrix, shift, textPixelRatio, box, ignorePerspective);
+            posMatrix, shift, textPixelRatio, box, ignorePerspective, fullPerspective);
         projectedBoxes.emplace_back(
             collisionBoundaries[0], collisionBoundaries[1], collisionBoundaries[2], collisionBoundaries[3]);
         if ((avoidEdges && !isInsideTile(collisionBoundaries, *avoidEdges)) || !isInsideGrid(collisionBoundaries) ||
@@ -456,9 +458,21 @@ CollisionBoundaries CollisionIndex::getProjectedCollisionBoundaries(const mat4& 
                                                                     Point<float> shift,
                                                                     float textPixelRatio,
                                                                     const CollisionBox& box,
-                                                                    bool ignorePerspective) const {
+                                                                    bool ignorePerspective,
+                                                                    bool fullPerspective) const {
     const auto projectedPoint = projectAndGetPerspectiveRatio(posMatrix, box.anchor);
     const float tileToViewport = textPixelRatio * projectedPoint.second;
+    if (fullPerspective) {
+        // The ratio is 0.5 + 0.5 * distance ratio, the shader scales these icons by the whole distance ratio.
+        const float fullRatio = std::clamp(2.0f * projectedPoint.second - 1.0f, 0.0f, 4.0f);
+        const float boxToViewport = textPixelRatio * fullRatio;
+        return CollisionBoundaries{{
+            box.x1 * boxToViewport + shift.x * tileToViewport + projectedPoint.first.x,
+            box.y1 * boxToViewport + shift.y * tileToViewport + projectedPoint.first.y,
+            box.x2 * boxToViewport + shift.x * tileToViewport + projectedPoint.first.x,
+            box.y2 * boxToViewport + shift.y * tileToViewport + projectedPoint.first.y,
+        }};
+    }
     if (!ignorePerspective) {
         return CollisionBoundaries{{
             (box.x1 + shift.x) * tileToViewport + projectedPoint.first.x,

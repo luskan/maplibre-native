@@ -20,7 +20,8 @@ struct SymbolDrawableData : public DrawableData {
                        const style::AlignmentType rotationAlignment_,
                        const style::SymbolPlacementType placement_,
                        const style::IconTextFitType textFit_,
-                       const bool isOffset_)
+                       const bool isOffset_,
+                       const bool fullPerspective_ = false)
         : isHalo(isHalo_),
           bucketVariablePlacement(bucketVariablePlacement_),
           symbolType(symbolType_),
@@ -28,7 +29,8 @@ struct SymbolDrawableData : public DrawableData {
           rotationAlignment(rotationAlignment_),
           placement(placement_),
           textFit(textFit_),
-          isOffset(isOffset_) {}
+          isOffset(isOffset_),
+          fullPerspective(fullPerspective_) {}
     ~SymbolDrawableData() override = default;
 
     const bool isHalo;
@@ -39,6 +41,8 @@ struct SymbolDrawableData : public DrawableData {
     const style::SymbolPlacementType placement;
     const style::IconTextFitType textFit;
     const bool isOffset;
+    // icon-perspective-full, the shaders scale the icon by the full camera distance ratio.
+    const bool fullPerspective;
 };
 
 using UniqueSymbolDrawableData = std::unique_ptr<SymbolDrawableData>;

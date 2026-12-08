@@ -152,6 +152,8 @@ public:
     // boxes skip the perspective ratio too. Map pitched ones keep the old approximation.
     bool textIgnorePerspective;
     bool iconIgnorePerspective;
+    // icon-perspective-full draws viewport pitched icons with the full distance ratio, the boxes follow.
+    bool iconFullPerspective = getLayout().get<style::IconPerspectiveFull>() && !pitchIconWithMap;
 
     std::optional<CollisionBoundaries> avoidEdges;
 };
@@ -351,6 +353,7 @@ JointPlacement Placement::placeSymbol(const SymbolInstance& symbolInstance, cons
                                                                  ctx.textAllowOverlap,
                                                                  ctx.pitchTextWithMap,
                                                                  ctx.textIgnorePerspective,
+                                                                 /*fullPerspective=*/false,
                                                                  showCollisionBoxes,
                                                                  ctx.avoidEdges,
                                                                  collisionGroup.second,
@@ -446,6 +449,7 @@ JointPlacement Placement::placeSymbol(const SymbolInstance& symbolInstance, cons
                                                                 allowOverlap,
                                                                 ctx.pitchTextWithMap,
                                                                 ctx.textIgnorePerspective,
+                                                                /*fullPerspective=*/false,
                                                                 showCollisionBoxes,
                                                                 ctx.avoidEdges,
                                                                 collisionGroup.second,
@@ -464,6 +468,7 @@ JointPlacement Placement::placeSymbol(const SymbolInstance& symbolInstance, cons
                             ctx.iconAllowOverlap,
                             ctx.pitchTextWithMap, // TODO: shall it be pitchIconWithMap?
                             ctx.iconIgnorePerspective,
+                            ctx.iconFullPerspective,
                             showCollisionBoxes,
                             ctx.avoidEdges,
                             collisionGroup.second,
@@ -563,6 +568,7 @@ JointPlacement Placement::placeSymbol(const SymbolInstance& symbolInstance, cons
                                                ctx.iconAllowOverlap,
                                                ctx.pitchTextWithMap,
                                                ctx.iconIgnorePerspective,
+                                               ctx.iconFullPerspective,
                                                showCollisionBoxes,
                                                ctx.avoidEdges,
                                                collisionGroup.second,

@@ -184,6 +184,21 @@ void SymbolLayer::setIconPadding(const PropertyValue<Padding>& value) {
     baseImpl = std::move(impl_);
     observer->onLayerChanged(*this);
 }
+PropertyValue<bool> SymbolLayer::getDefaultIconPerspectiveFull() {
+    return IconPerspectiveFull::defaultValue();
+}
+
+const PropertyValue<bool>& SymbolLayer::getIconPerspectiveFull() const {
+    return impl().layout.get<IconPerspectiveFull>();
+}
+
+void SymbolLayer::setIconPerspectiveFull(const PropertyValue<bool>& value) {
+    if (value == getIconPerspectiveFull()) return;
+    auto impl_ = mutableImpl();
+    impl_->layout.get<IconPerspectiveFull>() = value;
+    baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
+}
 PropertyValue<AlignmentType> SymbolLayer::getDefaultIconPitchAlignment() {
     return IconPitchAlignment::defaultValue();
 }
@@ -1133,6 +1148,7 @@ enum class Property : uint8_t {
     IconOffset,
     IconOptional,
     IconPadding,
+    IconPerspectiveFull,
     IconPitchAlignment,
     IconRotate,
     IconRotationAlignment,
@@ -1212,6 +1228,7 @@ constexpr const auto layerProperties = mapbox::eternal::hash_map<mapbox::eternal
      {"icon-offset", toUint8(Property::IconOffset)},
      {"icon-optional", toUint8(Property::IconOptional)},
      {"icon-padding", toUint8(Property::IconPadding)},
+     {"icon-perspective-full", toUint8(Property::IconPerspectiveFull)},
      {"icon-pitch-alignment", toUint8(Property::IconPitchAlignment)},
      {"icon-rotate", toUint8(Property::IconRotate)},
      {"icon-rotation-alignment", toUint8(Property::IconRotationAlignment)},
@@ -1322,6 +1339,8 @@ StyleProperty getLayerProperty(const SymbolLayer& layer, Property property) {
             return makeStyleProperty(layer.getIconOptional());
         case Property::IconPadding:
             return makeStyleProperty(layer.getIconPadding());
+        case Property::IconPerspectiveFull:
+            return makeStyleProperty(layer.getIconPerspectiveFull());
         case Property::IconPitchAlignment:
             return makeStyleProperty(layer.getIconPitchAlignment());
         case Property::IconRotate:
@@ -1569,9 +1588,10 @@ std::optional<Error> SymbolLayer::setPropertyInternal(const std::string& name, c
     }
     if (property == Property::IconAllowOverlap || property == Property::IconIgnorePlacement ||
         property == Property::IconKeepUpright || property == Property::IconOptional ||
-        property == Property::SymbolAvoidEdges || property == Property::SymbolScreenSpace ||
-        property == Property::TextAllowOverlap || property == Property::TextIgnorePlacement ||
-        property == Property::TextKeepUpright || property == Property::TextOptional) {
+        property == Property::IconPerspectiveFull || property == Property::SymbolAvoidEdges ||
+        property == Property::SymbolScreenSpace || property == Property::TextAllowOverlap ||
+        property == Property::TextIgnorePlacement || property == Property::TextKeepUpright ||
+        property == Property::TextOptional) {
         Error error;
         const auto& typedValue = convert<PropertyValue<bool>>(value, error, false, false);
         if (!typedValue) {
@@ -1595,6 +1615,11 @@ std::optional<Error> SymbolLayer::setPropertyInternal(const std::string& name, c
 
         if (property == Property::IconOptional) {
             setIconOptional(*typedValue);
+            return std::nullopt;
+        }
+
+        if (property == Property::IconPerspectiveFull) {
+            setIconPerspectiveFull(*typedValue);
             return std::nullopt;
         }
 

@@ -47,6 +47,7 @@ public:
         bool allowOverlap,
         bool pitchWithMap,
         bool ignorePerspective,
+        bool fullPerspective,
         bool collisionDebug,
         const std::optional<CollisionBoundaries>& avoidEdges,
         const std::optional<std::function<bool(const RefIndexedSubfeature&)>>& collisionGroupPredicate,
@@ -103,7 +104,8 @@ private:
                                                         Point<float> shift,
                                                         float textPixelRatio,
                                                         const CollisionBox& box,
-                                                        bool ignorePerspective) const;
+                                                        bool ignorePerspective,
+                                                        bool fullPerspective = false) const;
 
     const TransformState transformState;
 

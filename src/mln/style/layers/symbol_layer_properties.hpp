@@ -56,6 +56,11 @@ struct IconPadding : DataDrivenLayoutProperty<Padding> {
     static Padding defaultValue() { return {2}; }
 };
 
+struct IconPerspectiveFull : LayoutProperty<bool> {
+    static constexpr const char *name() { return "icon-perspective-full"; }
+    static bool defaultValue() { return false; }
+};
+
 struct IconPitchAlignment : LayoutProperty<AlignmentType> {
     static constexpr const char *name() { return "icon-pitch-alignment"; }
     static AlignmentType defaultValue() { return AlignmentType::Auto; }
@@ -299,6 +304,7 @@ class SymbolLayoutProperties : public Properties<
     IconOffset,
     IconOptional,
     IconPadding,
+    IconPerspectiveFull,
     IconPitchAlignment,
     IconRotate,
     IconRotationAlignment,

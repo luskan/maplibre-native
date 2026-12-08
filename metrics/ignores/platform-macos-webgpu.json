@@ -12,5 +12,6 @@
     "render-tests/fill-extrusion-pattern/literal": "https://github.com/mapbox/mapbox-gl-js/issues/3327",
     "render-tests/fill-extrusion-pattern/opacity": "https://github.com/mapbox/mapbox-gl-js/issues/3327",
     "render-tests/fill-extrusion-pattern/tile-buffer": "https://github.com/mapbox/mapbox-gl-js/issues/3327",
-    "render-tests/icon-offset/pitched-viewport-collision": "Collision debug boxes of icon-offset layers are fixed only in the GL shader"
+    "render-tests/icon-offset/pitched-viewport-collision": "Collision debug boxes of icon-offset layers are fixed only in the GL shader",
+    "render-tests/icon-perspective-full/pitched-near-far": "icon-perspective-full is drawn only by the GL shaders"
 }
