@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mln/tile/native_tile_payload.hpp>
+#include <utility>
 
 namespace mln
 {
@@ -16,6 +17,21 @@ public:
 
   // Properties and IDs are moved into final records, so mutable aliases must be relinquished.
   void append(GeoJSONFeature&&);
+  // The geometry must already use this tile's conversion and normalization contract.
+  void appendFinal(FeatureType type, GeometryCollection&& geometry, PropertyMap&& properties, FeatureIdentifier id)
+  {
+    checkOpen();
+    try
+    {
+      builder_.appendFinal(type, std::move(geometry), std::move(properties), std::move(id));
+    }
+    catch (...)
+    {
+      closed_ = true;
+      throw;
+    }
+  }
+
   NativeTilePayloadPtr seal() &&;
 
 private:
