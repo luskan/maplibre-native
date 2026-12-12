@@ -98,7 +98,7 @@ namespace
 {
 using Expr = style::expression::Expression;
 using ExprKind = style::expression::Kind;
-constexpr std::array<const char*, 5> CandidateKeys{"rc", "cat", "lt", "pc", "mt"};
+constexpr std::array<const char*, 6> CandidateKeys{"rc", "cat", "lt", "pc", "mt", "xr"};
 struct CandidateLimit {};
 
 struct CandidateConstraint

@@ -649,6 +649,61 @@ TEST(NativeGeometryTileData, CandidateIndexPreservesOrderedMatchesAndFullQueries
   }
 }
 
+TEST(NativeGeometryTileData, MissingCrossingRanksDoNotScanOrdinaryFeatures)
+{
+  NativeGeometryTileData data(selectionPayload());
+  std::vector<style::Filter> ranks;
+  for (int rank = 1; rank <= 11; ++rank)
+  {
+    const auto text = R"(["==",["get","xr"],)" + std::to_string(rank) + "]";
+    ranks.push_back(selectionFilter(text.c_str()));
+  }
+  std::vector<const style::Filter*> filters;
+  for (const auto& filter : ranks) filters.push_back(&filter);
+  featureselection::Statistics stats;
+  stats.applied.mode = featureselection::Mode::Indexed;
+  auto selection = data.createFeatureSelection(filters, stats, false);
+  ASSERT_TRUE(selection);
+  for (const auto& filter : ranks)
+  {
+    const auto candidates = selection->candidates(filter, style::expression::EvaluationContext(6.0f));
+    ASSERT_TRUE(candidates.indices);
+    EXPECT_EQ(0u, candidates.size());
+  }
+  EXPECT_EQ(ranks.size(), stats.indexedGroups);
+  EXPECT_EQ(0u, stats.fallbackGroups);
+  EXPECT_EQ(0u, stats.postingCapacityBytes);
+}
+
+TEST(NativeGeometryTileData, CrossingRanksPreserveNumericMatchesInSourceOrder)
+{
+  auto meta = metadata();
+  meta.tileID = CanonicalTileID(15, 18277, 10798);
+  NativeTileBuilder builder(meta);
+  std::vector<PropertyMap> values{
+    {{"xr", int64_t{3}}}, {{"xr", "3"}}, {}, {{"xr", uint64_t{3}}}, {{"xr", int64_t{11}}},
+    {{"xr", NullValue{}}}, {{"xr", 3.0}}, {{"xr", true}}, {{"xr", 3.5}}};
+  for (auto& properties : values)
+    builder.appendFinal(FeatureType::LineString, {{{0, 0}, {100, 100}}}, std::move(properties), {});
+
+  NativeGeometryTileData data(std::move(builder).seal());
+  auto rank = selectionFilter(R"(["==",["get","xr"],3])");
+  auto other = selectionFilter(R"(["==",["get","xr"],11])");
+  featureselection::Statistics stats;
+  stats.applied.mode = featureselection::Mode::Verify;
+  auto selection = data.createFeatureSelection({&rank, &other}, stats, false);
+  ASSERT_TRUE(selection);
+  const auto context = style::expression::EvaluationContext(16.0f).withCanonicalTileID(&meta.tileID);
+  const auto matches = selection->candidates(rank, context);
+  const auto remaining = selection->candidates(other, context);
+  ASSERT_TRUE(matches.indices);
+  ASSERT_TRUE(remaining.indices);
+  EXPECT_EQ((std::vector<uint32_t>{0, 3, 6}), *matches.indices);
+  EXPECT_EQ((std::vector<uint32_t>{4}), *remaining.indices);
+  EXPECT_EQ(2u, stats.verifiedGroups);
+  EXPECT_EQ(0u, stats.verificationFailures);
+}
+
 TEST(NativeGeometryTileData, CandidateLimitsFallBackWithoutPartialResults)
 {
   NativeGeometryTileData data(selectionPayload());
