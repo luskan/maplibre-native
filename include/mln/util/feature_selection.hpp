@@ -10,10 +10,12 @@ struct Policy
 {
   Mode mode = Mode::FullScan;
   uint64_t generation = 0;
+  bool crossingRank = true;
 };
 
 Policy policy() noexcept;
 bool configure(unsigned mode) noexcept;
+void configureCrossingRank(bool enabled) noexcept;
 
 struct Statistics
 {

@@ -120,7 +120,7 @@ std::vector<const Expr*> candidateChildren(const Expr& expression, size_t limit)
   return children;
 }
 
-std::optional<CandidateConstraint> candidateEquality(const Expr& property, const Expr& literal)
+std::optional<CandidateConstraint> candidateEquality(const Expr& property, const Expr& literal, bool crossingRank)
 {
   if (property.getKind() != ExprKind::CompoundExpression || property.getOperator() != "get"
       || literal.getKind() != ExprKind::Literal) return std::nullopt;
@@ -129,6 +129,7 @@ std::optional<CandidateConstraint> candidateEquality(const Expr& property, const
   const auto& name = static_cast<const style::expression::Literal&>(*operands[0]).getValue();
   const auto& value = static_cast<const style::expression::Literal&>(literal).getValue();
   if (!name.is<std::string>() || !value.is<double>() || !std::isfinite(value.get<double>())) return std::nullopt;
+  if (!crossingRank && name.get<std::string>() == "xr") return std::nullopt;
   const auto found = std::find(CandidateKeys.begin(), CandidateKeys.end(), name.get<std::string>());
   if (found == CandidateKeys.end()) return std::nullopt;
   CandidateConstraint result;
@@ -138,7 +139,7 @@ std::optional<CandidateConstraint> candidateEquality(const Expr& property, const
 }
 
 std::optional<CandidateConstraint> compileCandidate(const Expr& expression, const FeatureCandidateLimits& limits,
-                                                   size_t depth, size_t& nodes)
+                                                   size_t depth, size_t& nodes, bool crossingRank)
 {
   if (depth > limits.depth || ++nodes > limits.nodes) throw CandidateLimit{};
   const auto kind = expression.getKind();
@@ -147,14 +148,14 @@ std::optional<CandidateConstraint> compileCandidate(const Expr& expression, cons
   if (kind == ExprKind::Comparison)
   {
     if (expression.getOperator() != "==" || children.size() != 2) return std::nullopt;
-    if (auto result = candidateEquality(*children[0], *children[1])) return result;
-    return candidateEquality(*children[1], *children[0]);
+    if (auto result = candidateEquality(*children[0], *children[1], crossingRank)) return result;
+    return candidateEquality(*children[1], *children[0], crossingRank);
   }
   CandidateConstraint result;
   result.kind = kind == ExprKind::All ? CandidateConstraint::Kind::All : CandidateConstraint::Kind::Any;
   for (const auto* child : children)
   {
-    auto part = compileCandidate(*child, limits, depth + 1, nodes);
+    auto part = compileCandidate(*child, limits, depth + 1, nodes, crossingRank);
     if (part) result.children.push_back(std::move(*part));
     else if (kind == ExprKind::Any) return std::nullopt;
   }
@@ -213,7 +214,7 @@ public:
       try
       {
         size_t nodes = 0;
-        constraint = compileCandidate(**filter->expression, limits, 0, nodes);
+        constraint = compileCandidate(**filter->expression, limits, 0, nodes, statistics.applied.crossingRank);
       }
       catch (const CandidateLimit&) { ++statistics.limitFallbacks; }
       if (!constraint) continue;

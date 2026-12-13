@@ -649,6 +649,42 @@ TEST(NativeGeometryTileData, CandidateIndexPreservesOrderedMatchesAndFullQueries
   }
 }
 
+TEST(NativeGeometryTileData, CrossingRankSwitchKeepsOtherCandidateKeysAndPinnedLayouts)
+{
+  const auto original = featureselection::policy();
+  featureselection::configureCrossingRank(false);
+  featureselection::configure(1);
+  const auto off = featureselection::policy();
+  featureselection::configureCrossingRank(true);
+  const auto on = featureselection::policy();
+  featureselection::configureCrossingRank(original.crossingRank);
+  featureselection::configure(static_cast<unsigned>(original.mode));
+  EXPECT_FALSE(off.crossingRank);
+  EXPECT_TRUE(on.crossingRank);
+  EXPECT_EQ(off.mode, on.mode);
+  EXPECT_GT(on.generation, off.generation);
+
+  NativeGeometryTileData data(selectionPayload());
+  auto rank = selectionFilter(R"(["==",["get","xr"],3])");
+  auto either = selectionFilter(R"(["any",["==",3,["get","xr"]],["==",["get","rc"],6]])");
+  auto both = selectionFilter(R"(["all",["==",["get","xr"],3],["==",["get","rc"],6]])");
+  auto regular = selectionFilter(R"(["==",["get","rc"],6])");
+  auto category = selectionFilter(R"(["==",["get","cat"],3])");
+  for (const auto& policy : {off, on})
+  {
+    featureselection::Statistics stats;
+    stats.applied = policy;
+    auto selection = data.createFeatureSelection({&rank, &either, &both, &regular, &category}, stats, false);
+    ASSERT_TRUE(selection);
+    const auto context = style::expression::EvaluationContext(6.0f);
+    EXPECT_EQ(policy.crossingRank, selection->candidates(rank, context).indices.has_value());
+    EXPECT_EQ(policy.crossingRank, selection->candidates(either, context).indices.has_value());
+    EXPECT_TRUE(selection->candidates(both, context).indices.has_value());
+    EXPECT_TRUE(selection->candidates(regular, context).indices.has_value());
+    EXPECT_TRUE(selection->candidates(category, context).indices.has_value());
+  }
+}
+
 TEST(NativeGeometryTileData, MissingCrossingRanksDoNotScanOrdinaryFeatures)
 {
   NativeGeometryTileData data(selectionPayload());

@@ -19,18 +19,31 @@
 #endif
 
 namespace mln::featureselection {
-namespace { std::atomic<uint64_t> selectionPolicy{0}; }
+namespace {
+constexpr uint64_t ModeMask = 3;
+constexpr uint64_t CrossingRank = 4;
+constexpr uint64_t GenerationStep = 8;
+std::atomic<uint64_t> selectionPolicy{CrossingRank};
+}
 Policy policy() noexcept
 {
   const auto value = selectionPolicy.load();
-  return {static_cast<Mode>(value % 4), value / 4};
+  return {static_cast<Mode>(value & ModeMask), value / GenerationStep, bool(value & CrossingRank)};
 }
 bool configure(unsigned mode) noexcept
 {
   if (mode > 2) return false;
   auto previous = selectionPolicy.load();
-  while (!selectionPolicy.compare_exchange_weak(previous, ((previous / 4) + 1) * 4 + mode)) {}
+  while (!selectionPolicy.compare_exchange_weak(previous, ((previous + GenerationStep) & ~ModeMask) | mode)) {}
   return true;
+}
+void configureCrossingRank(bool enabled) noexcept
+{
+  auto previous = selectionPolicy.load();
+  while (bool(previous & CrossingRank) != enabled)
+  {
+    if (selectionPolicy.compare_exchange_weak(previous, (previous + GenerationStep) ^ CrossingRank)) return;
+  }
 }
 } // namespace mln::featureselection
 
@@ -2797,6 +2810,7 @@ std::string snapshotJSON(uint64_t captureSession)
       << ",\"colorCachePeakBytes\":\"" << colormemo::peakBytes() << "\""
       << ",\"colorCacheLimitBytes\":\"" << colormemo::MemoryLimit << "\""
       << ",\"candidateModeRequested\":" << unsigned(requestedSelection.mode)
+      << ",\"crossingRankRequested\":" << (requestedSelection.crossingRank ? "true" : "false")
       << ",\"candidateGenerationRequested\":\"" << requestedSelection.generation
       << "\",\"generation\":\"" << generation << "\",\"captureGeneration\":\"" << captureGeneration
       << "\",\"capacity\":" << TimingCapacity

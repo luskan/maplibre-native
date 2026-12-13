@@ -19,6 +19,7 @@ struct RenderOptimizationPolicy
   bool operator==(const RenderOptimizationPolicy& other) const noexcept
   {
     return selection.mode == other.selection.mode && selection.generation == other.selection.generation
+      && selection.crossingRank == other.selection.crossingRank
       && paint == other.paint && color == other.color;
   }
 
