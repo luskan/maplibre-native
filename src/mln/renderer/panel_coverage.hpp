@@ -5,6 +5,29 @@
 
 namespace mln::panel {
 
+inline void addSource(Frame& frame, const Frame& sample)
+{
+  if(frame.preferRaster && sample.kind == Kind::Offline)
+  {
+    frame.others.push_back(sample);
+    return;
+  }
+  const auto priority = [&](const Selection& s) {
+    const auto preferred = frame.preferRaster ? Kind::Raster : Kind::Vector;
+    const bool tiles = s.exact || s.fallback || s.partial || s.missing;
+    return 4 * int(s.hasCenter) + 2 * int(tiles) + int(s.kind == preferred);
+  };
+  if(!frame.source || priority(sample) > priority(frame))
+  {
+    if(frame.source) frame.others.push_back(frame);
+    static_cast<Selection&>(frame) = sample;
+    const auto waiting = sample.missing + sample.partial + sample.fallback;
+    for(int i = 0; i < waiting; ++i) frame.waiting[i] = sample.waiting[i];
+  }
+  else
+    frame.others.push_back(sample);
+}
+
 template <typename Rendered>
 void count(Frame& frame, const OverscaledTileID& id, const Rendered& rendered)
 {

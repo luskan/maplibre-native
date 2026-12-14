@@ -10,6 +10,7 @@
 #include <mln/util/constants.hpp>
 #include <mln/util/logging.hpp>
 #include <mln/util/platform.hpp>
+#include <mln/util/panel_network.hpp>
 #include <mln/util/thread.hpp>
 
 #include <map>
@@ -22,7 +23,7 @@ public:
         : db(std::make_unique<OfflineDatabase>(cachePath, onlineFileSource_->getResourceOptions().tileServerOptions())),
           onlineFileSource(std::move(onlineFileSource_)) {}
 
-    void request(const Resource& resource, const ActorRef<FileSourceRequest>& req) {
+    void request(const Resource& resource, const ActorRef<FileSourceRequest>& req, panel::NetworkMonitor::Ticket ticket) {
         std::optional<Response> offlineResponse = (resource.storagePolicy != Resource::StoragePolicy::Volatile)
                                                       ? db->get(resource)
                                                       : std::nullopt;
@@ -34,6 +35,8 @@ public:
         } else if (!offlineResponse->isUsable()) {
             offlineResponse->error = std::make_unique<Response::Error>(Response::Error::Reason::NotFound,
                                                                        "Cached resource is unusable");
+        } else if (!offlineResponse->error && offlineResponse->data && !offlineResponse->data->empty()) {
+            panel::network.hit(ticket);
         }
         req.invoke(&FileSourceRequest::setResponse, *offlineResponse);
     }
@@ -213,7 +216,9 @@ DatabaseFileSource::~DatabaseFileSource() = default;
 
 std::unique_ptr<AsyncRequest> DatabaseFileSource::request(const Resource& resource, Callback callback) {
     auto req = std::make_unique<FileSourceRequest>(std::move(callback));
-    impl->actor().invoke(&DatabaseFileSourceThread::request, resource, req->actor());
+    const auto ticket = resource.tileData ? panel::network.ticket(resource.tileData->urlTemplate)
+                                          : panel::NetworkMonitor::Ticket{};
+    impl->actor().invoke(&DatabaseFileSourceThread::request, resource, req->actor(), ticket);
     return req;
 }
 

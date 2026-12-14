@@ -1,4 +1,6 @@
 #include <mln/renderer/panel_coverage.hpp>
+#include <mln/util/panel_network.hpp>
+#include <mln/style/sources/tile_source_impl.hpp>
 #include <mln/util/tile_trace.hpp>
 #include <mln/renderer/tile_pyramid.hpp>
 #include <mln/style/sources/custom_geometry_source_impl.hpp>
@@ -27,6 +29,8 @@ namespace mln {
 
 namespace panel {
 static thread_local Frame* target = nullptr;
+
+Frame* currentTarget() noexcept { return target; }
 
 Frame* setTarget(Frame* value) noexcept
 {
@@ -446,33 +450,36 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
                                  maxParentTileOverscaleFactor);
 
     // Exclude previously rendered tiles held only for fading symbols.
-    if (panel::target && sourceImpl.id == "automapa-roads" && traceSource &&
-        !idealTiles.empty() && idealTiles.size() <= panel::Frame::limit && parameters.transformState.valid()) {
+    if (panel::target && parameters.transformState.valid() &&
+        (type == SourceType::Raster || type == SourceType::Vector ||
+         (type == SourceType::CustomVector && sourceImpl.id == "automapa-roads" && traceSource))) {
         auto& frame = *panel::target;
+        panel::Frame sample{};
+        if (type == SourceType::CustomVector) {
+            sample.source = traceSource;
+        } else {
+            sample.kind = type == SourceType::Raster ? panel::Kind::Raster : panel::Kind::Vector;
+            sample.source = reinterpret_cast<uintptr_t>(this);
+            const auto& set = static_cast<const TileSource::Impl&>(sourceImpl).tileset;
+            if (set && !set->tiles.empty()) {
+                sample.hasNetwork = true;
+                sample.networkKey = panel::NetworkMonitor::key(set->tiles.front());
+            }
+        }
         const auto& state = parameters.transformState;
         const auto size = state.getSize();
         const auto world = state.screenCoordinateToTileCoordinate({size.width * 0.5, size.height * 0.5}, 0).p;
-        if (std::isfinite(world.x) && world.y >= 0.0 && world.y < 1.0) {
-            const auto point = Projection::unproject(world, 1.0 / util::tileSize_D, LatLng::WrapMode::Wrapped);
-            frame.source = traceSource;
-            frame.latitude = point.latitude();
-            frame.longitude = point.longitude();
-            frame.zoom = state.getZoom();
-            frame.bearing = -util::rad2deg(state.getBearing());
-            frame.pitch = util::rad2deg(state.getPitch());
-            frame.hasCenter = false;
-            frame.exact = frame.fallback = frame.partial = frame.missing = 0;
-            for (const auto& id : idealTiles) {
-                const auto& tile = id.canonical;
-                if (tileRange && !tileRange->contains(tile)) continue;
-                const auto side = std::ldexp(1.0, tile.z);
-                if (std::floor((world.x - id.wrap) * side) == tile.x && std::floor(world.y * side) == tile.y) {
-                    frame.center = {tile.x, tile.y, id.wrap, tile.z};
-                    frame.hasCenter = true;
-                }
-                panel::count(frame, id, renderedTiles);
+        for (const auto& id : idealTiles) {
+            const auto& tile = id.canonical;
+            if (tileRange && !tileRange->contains(tile)) continue;
+            const auto side = std::ldexp(1.0, tile.z);
+            if (std::floor((world.x - id.wrap) * side) == tile.x && std::floor(world.y * side) == tile.y) {
+                sample.center = {tile.x, tile.y, id.wrap, tile.z};
+                sample.hasCenter = true;
             }
+            if (idealTiles.size() <= panel::Frame::limit) panel::count(sample, id, renderedTiles);
         }
+        panel::addSource(frame, sample);
     }
 
     for (auto previouslyRenderedTile : previouslyRenderedTiles) {

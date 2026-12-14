@@ -1,4 +1,6 @@
 #include <mln/renderer/render_orchestrator.hpp>
+#include <mln/util/panel_frame.hpp>
+#include <mln/util/projection.hpp>
 
 #include <mln/annotation/annotation_manager.hpp>
 #include <mln/layermanager/layer_manager.hpp>
@@ -181,6 +183,26 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
     if (LayerManager::annotationsEnabled) {
         if (auto guard = updateParameters->annotationManager.lock(); updateParameters->annotationManager) {
             updateParameters->annotationManager->updateData();
+        }
+    }
+
+    // A second renderer can draw an overlay on the same phone frame.
+    if (auto* frame = panel::currentTarget(); frame && !frame->camera && updateParameters->transformState.valid()) {
+        const auto& state = updateParameters->transformState;
+        const auto size = state.getSize();
+        const auto world = state.screenCoordinateToTileCoordinate({size.width * 0.5, size.height * 0.5}, 0).p;
+        if (std::isfinite(world.x) && world.y >= 0.0 && world.y < 1.0) {
+            const auto point = Projection::unproject(world, 1.0 / util::tileSize_D, LatLng::WrapMode::Wrapped);
+            frame->camera = true;
+            frame->latitude = point.latitude();
+            frame->longitude = point.longitude();
+            frame->zoom = state.getZoom();
+            frame->bearing = -util::rad2deg(state.getBearing());
+            frame->pitch = util::rad2deg(state.getPitch());
+            if (updateParameters->pixelRatio > 0) {
+                frame->mpp = Projection::getMetersPerPixelAtLatitude(frame->latitude, frame->zoom) /
+                             updateParameters->pixelRatio;
+            }
         }
     }
 

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace mln::panel {
 
@@ -16,19 +17,31 @@ struct Key
   }
 };
 
-struct Frame
+enum class Kind { Offline, Raster, Vector };
+
+struct Selection
 {
   uint64_t source = 0;
-  double latitude = 0, longitude = 0, zoom = 0, bearing = 0, pitch = 0;
+  Kind kind = Kind::Offline;
+  std::size_t networkKey = 0;
+  bool hasNetwork = false;
   Key center{};
   bool hasCenter = false;
   int exact = 0, fallback = 0, partial = 0, missing = 0;
+};
+
+struct Frame : Selection
+{
+  std::vector<Selection> others;
+  bool preferRaster = false, camera = false;
+  double latitude = 0, longitude = 0, zoom = 0, bearing = 0, pitch = 0, mpp = 0;
   static constexpr int limit = 256;
   std::array<Key, limit> waiting;
 };
 
 // Only the synchronous phone render that installed this target may populate it.
 Frame* setTarget(Frame*) noexcept;
+Frame* currentTarget() noexcept;
 
 struct Timing
 {
