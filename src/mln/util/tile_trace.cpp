@@ -1,3 +1,4 @@
+#include <mln/util/panel_frame.hpp>
 #include <mln/util/tile_trace.hpp>
 #include <mln/util/layout_timing.hpp>
 #include <ctime>
@@ -2388,7 +2389,40 @@ std::string snapshotJSON()
   out << "],\"layoutTimings\":" << layouttiming::snapshotJSON(snapshotSession) << '}';
   return out.str();
 }
+panel::Timing latestPanelTiming(ID source) noexcept
+{
+  auto& c = collector();
+  std::unique_lock<std::mutex> lock(c.mutex, std::try_to_lock);
+  if(!lock || !source || !c.capture.load()) return {};
+  const auto epoch = c.epoch.load();
+  const Record* latest = nullptr;
+  for(const auto& record : c.records)
+  {
+    const auto& ctx = record.context;
+    if(ctx.session != epoch || ctx.source != source || ctx.kind != Kind::Publication ||
+       !ctx.id || ctx.id != ctx.publication || ctx.origin != Origin::Fresh || record.historyLost ||
+       !ctx.time[Request] || ctx.time[Request] > ctx.time[Worker] || ctx.time[Worker] > ctx.time[Features] ||
+       ctx.time[Features] > ctx.time[Dispatched]) continue;
+    if(!latest || ctx.time[Dispatched] > latest->context.time[Dispatched])
+      latest = &record;
+  }
+  if(!latest) return {};
+  const auto& ctx = latest->context;
+  auto ms = [](uint64_t from, uint64_t to) -> int64_t {
+    return from && to >= from ? static_cast<int64_t>((to - from) / 1000) : -1;
+  };
+  const auto& t = ctx.time;
+  return {{ctx.x, ctx.y, ctx.wrap, ctx.z}, ms(t[Request], t[Worker]), ms(t[Worker], t[Features]),
+          ms(t[Features], t[Dispatched]), ms(t[Request], t[Dispatched]),
+          c.rejectedSwapEpoch.load() < epoch && latest->firstUseComplete ? ms(t[Request], t[Submitted]) : -1,
+          ms(t[Request], now())};
+}
 } // namespace mln::tiletrace
+
+mln::panel::Timing mln::panel::latestTiming(uint64_t source) noexcept
+{
+  return tiletrace::latestPanelTiming(source);
+}
 
 namespace mln::layouttiming {
 namespace {

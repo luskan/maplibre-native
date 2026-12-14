@@ -1,3 +1,4 @@
+#include <mln/renderer/panel_coverage.hpp>
 #include <mln/util/tile_trace.hpp>
 #include <mln/renderer/tile_pyramid.hpp>
 #include <mln/style/sources/custom_geometry_source_impl.hpp>
@@ -23,6 +24,17 @@
 #include <string>
 
 namespace mln {
+
+namespace panel {
+static thread_local Frame* target = nullptr;
+
+Frame* setTarget(Frame* value) noexcept
+{
+  auto* previous = target;
+  target = value;
+  return previous;
+}
+} // namespace panel
 
 using namespace style;
 
@@ -432,6 +444,36 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
                                  tiles,
                                  zoomRange,
                                  maxParentTileOverscaleFactor);
+
+    // Exclude previously rendered tiles held only for fading symbols.
+    if (panel::target && sourceImpl.id == "automapa-roads" && traceSource &&
+        !idealTiles.empty() && idealTiles.size() <= panel::Frame::limit && parameters.transformState.valid()) {
+        auto& frame = *panel::target;
+        const auto& state = parameters.transformState;
+        const auto size = state.getSize();
+        const auto world = state.screenCoordinateToTileCoordinate({size.width * 0.5, size.height * 0.5}, 0).p;
+        if (std::isfinite(world.x) && world.y >= 0.0 && world.y < 1.0) {
+            const auto point = Projection::unproject(world, 1.0 / util::tileSize_D, LatLng::WrapMode::Wrapped);
+            frame.source = traceSource;
+            frame.latitude = point.latitude();
+            frame.longitude = point.longitude();
+            frame.zoom = state.getZoom();
+            frame.bearing = -util::rad2deg(state.getBearing());
+            frame.pitch = util::rad2deg(state.getPitch());
+            frame.hasCenter = false;
+            frame.exact = frame.fallback = frame.partial = frame.missing = 0;
+            for (const auto& id : idealTiles) {
+                const auto& tile = id.canonical;
+                if (tileRange && !tileRange->contains(tile)) continue;
+                const auto side = std::ldexp(1.0, tile.z);
+                if (std::floor((world.x - id.wrap) * side) == tile.x && std::floor(world.y * side) == tile.y) {
+                    frame.center = {tile.x, tile.y, id.wrap, tile.z};
+                    frame.hasCenter = true;
+                }
+                panel::count(frame, id, renderedTiles);
+            }
+        }
+    }
 
     for (auto previouslyRenderedTile : previouslyRenderedTiles) {
         Tile& tile = previouslyRenderedTile.second;
