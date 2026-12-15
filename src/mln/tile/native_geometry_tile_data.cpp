@@ -99,7 +99,8 @@ namespace
 {
 using Expr = style::expression::Expression;
 using ExprKind = style::expression::Kind;
-constexpr std::array<const char*, 6> CandidateKeys{"rc", "cat", "lt", "pc", "mt", "xr"};
+constexpr std::array<const char*, 6> NumericKeys{"rc", "cat", "lt", "pc", "mt", "xr"};
+constexpr size_t RoadRefPresence = NumericKeys.size();
 struct CandidateLimit {};
 
 struct CandidateConstraint
@@ -131,10 +132,10 @@ std::optional<CandidateConstraint> candidateEquality(const Expr& property, const
   const auto& value = static_cast<const style::expression::Literal&>(literal).getValue();
   if (!name.is<std::string>() || !value.is<double>() || !std::isfinite(value.get<double>())) return std::nullopt;
   if (!crossingRank && name.get<std::string>() == "xr") return std::nullopt;
-  const auto found = std::find(CandidateKeys.begin(), CandidateKeys.end(), name.get<std::string>());
-  if (found == CandidateKeys.end()) return std::nullopt;
+  const auto found = std::find(NumericKeys.begin(), NumericKeys.end(), name.get<std::string>());
+  if (found == NumericKeys.end()) return std::nullopt;
   CandidateConstraint result;
-  result.key = std::distance(CandidateKeys.begin(), found);
+  result.key = std::distance(NumericKeys.begin(), found);
   result.value = value.get<double>();
   return result;
 }
@@ -144,6 +145,16 @@ std::optional<CandidateConstraint> compileCandidate(const Expr& expression, cons
 {
   if (depth > limits.depth || ++nodes > limits.nodes) throw CandidateLimit{};
   const auto kind = expression.getKind();
+  if (kind == ExprKind::CompoundExpression && expression.getOperator() == "has")
+  {
+    const auto operands = candidateChildren(expression, limits.nodes);
+    if (operands.size() != 1 || operands[0]->getKind() != ExprKind::Literal) return std::nullopt;
+    const auto& key = static_cast<const style::expression::Literal&>(*operands[0]).getValue();
+    if (!key.is<std::string>() || key.get<std::string>() != "rf") return std::nullopt;
+    CandidateConstraint result;
+    result.key = RoadRefPresence;
+    return result;
+  }
   if (kind != ExprKind::Comparison && kind != ExprKind::All && kind != ExprKind::Any) return std::nullopt;
   const auto children = candidateChildren(expression, limits.nodes);
   if (kind == ExprKind::Comparison)
@@ -224,19 +235,40 @@ public:
       constraints.emplace(filter->expression->get(), std::move(*constraint));
     }
     if (statistics.eligibleGroups < 2 || constraints.empty()) return false;
-    for (size_t i = 0; i < payload->features().size(); ++i)
-      for (size_t key = 0; key < postings.size(); ++key)
+    // Many roads and areas share an immutable set of properties. Only the lists grow after addAtoms.
+    struct Match
+    {
+      uint32_t propertySet = UINT32_MAX;
+      uint32_t count = 0;
+      std::array<std::vector<uint32_t>*, NumericKeys.size() + 1> lists;
+    };
+    std::array<Match, 64> recent;
+    const auto features = payload->features();
+    for (size_t i = 0; i < features.size(); ++i)
+    {
+      const auto& feature = features[i];
+      auto& match = recent[feature.propertySet % recent.size()];
+      if (match.propertySet != feature.propertySet)
       {
-        auto& values = postings[key];
-        if (values.empty()) continue;
-        const auto& properties = payload->properties(payload->features()[i]);
-        const auto property = properties.find(CandidateKeys[key]);
-        if (property == properties.end()) continue;
-        const auto number = candidateNumber(property->second);
-        if (!number) continue;
-        const auto found = values.find(*number);
-        if (found == values.end()) continue;
-        auto& indices = found->second;
+        match.propertySet = feature.propertySet;
+        match.count = 0;
+        const auto& properties = payload->properties(feature);
+        for (size_t key = 0; key < postings.size(); ++key)
+        {
+          auto& values = postings[key];
+          if (values.empty()) continue;
+          const auto property = properties.find(key == RoadRefPresence ? "rf" : NumericKeys[key]);
+          if (property == properties.end()) continue;
+          // The one-argument has expression accepts any stored value, including null.
+          const auto number = key == RoadRefPresence ? std::optional<double>{0} : candidateNumber(property->second);
+          if (!number) continue;
+          const auto found = values.find(*number);
+          if (found != values.end()) match.lists[match.count++] = &found->second;
+        }
+      }
+      for (uint32_t j = 0; j < match.count; ++j)
+      {
+        auto& indices = *match.lists[j];
         if (indices.size() == indices.capacity())
         {
           const size_t capacity = indices.capacity() ? indices.capacity() * 2 : 8;
@@ -248,6 +280,7 @@ public:
         }
         indices.push_back(static_cast<uint32_t>(i));
       }
+    }
     ++statistics.builds;
     return true;
   }
@@ -366,7 +399,7 @@ private:
   featureselection::Statistics& statistics;
   bool observe;
   FeatureCandidateLimits limits;
-  std::array<std::map<double, std::vector<uint32_t>>, CandidateKeys.size()> postings;
+  std::array<std::map<double, std::vector<uint32_t>>, NumericKeys.size() + 1> postings;
   std::map<const Expr*, CandidateConstraint> constraints;
 };
 } // namespace

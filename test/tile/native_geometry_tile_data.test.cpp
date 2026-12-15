@@ -3,6 +3,7 @@
 #include <mln/tile/geojson_tile_data.hpp>
 #include <mln/tile/custom_geometry_tile.hpp>
 #include <mln/style/custom_tile_conversion.hpp>
+#include <mln/style/native_tile_composer.hpp>
 #include <mln/style/expression/dsl.hpp>
 #include <mln/style/filter.hpp>
 #include <algorithm>
@@ -647,6 +648,156 @@ TEST(NativeGeometryTileData, CandidateIndexPreservesOrderedMatchesAndFullQueries
     ASSERT_EQ(payload->features().size(), queried->featureCount());
     for (size_t i = 0; i < queried->featureCount(); ++i) EXPECT_EQ(uint64_t{i}, queried->getFeature(i)->getID().get<uint64_t>());
   }
+}
+
+TEST(NativeGeometryTileData, PlainLinesReuseOnlyTheMatchingPropertiesInThisTile)
+{
+  NativeGeometryComposer control(metadata(), false);
+  NativeGeometryComposer batch(metadata(), false);
+  const std::vector<LineString<double>> paths{
+    {}, {{1, 1}}, {{1, 1}, {1, 1}}, {{1, 1}, {1.00001, 1}},
+    {{1, 1}, {1.02, 1.03}, {1.1, 1.1}}, {{1, 1}, {1.1, 1.1}, {1, 1}}};
+  unsigned builds = 0;
+  for (uint32_t key = 0; key < 600; ++key)
+  {
+    for (const auto& path : paths)
+    {
+      const auto make = [key] { return PropertyMap{{"code", uint64_t{key}}}; };
+      control.append(GeoJSONFeature{path, make()});
+      batch.appendPlainLine(path, key, [&] { ++builds; return make(); });
+    }
+  }
+  EXPECT_EQ(600u, builds);
+  auto a = std::move(control).seal();
+  auto b = std::move(batch).seal();
+  ASSERT_EQ(a->features().size(), b->features().size());
+  ASSERT_GT(b->features().size(), builds);
+  for (size_t i = 0; i < a->features().size(); ++i)
+  {
+    const auto& expected = a->features()[i];
+    const auto& actual = b->features()[i];
+    EXPECT_EQ(expected.type, actual.type);
+    EXPECT_EQ(expected.id, actual.id);
+    EXPECT_EQ(expected.geometry, actual.geometry);
+    EXPECT_EQ(a->properties(expected), b->properties(actual));
+  }
+}
+
+TEST(NativeGeometryTileData, FailedPlainLineCannotSealAPartialTile)
+{
+  NativeGeometryComposer composer(metadata(), false);
+  const LineString<double> line{{1, 1}, {2, 2}};
+  composer.appendPlainLine(line, 1u, properties);
+  EXPECT_THROW(composer.appendPlainLine(line, 2u, []() -> PropertyMap { throw std::bad_alloc(); }), std::bad_alloc);
+  EXPECT_THROW(std::move(composer).seal(), std::logic_error);
+  NativeGeometryComposer other(metadata(), false);
+  EXPECT_THROW(other.appendPlainLine({{0, 0}, {0, std::numeric_limits<double>::quiet_NaN()}}, 1u, properties),
+               std::invalid_argument);
+  EXPECT_THROW(std::move(other).seal(), std::logic_error);
+}
+
+TEST(NativeGeometryTileData, SharedPropertiesKeepEveryPostingAcrossRepeatedKeysAndCollisions)
+{
+  NativeTileBuilder builder(metadata());
+  for (int pass = 0; pass < 3; ++pass)
+  {
+    for (int64_t key = 0; key < 160; ++key)
+    {
+      PropertyMap values{{"group", key}};
+      if (key % 3 != 0)
+      {
+        values["rc"] = int64_t{6};
+        values["cat"] = int64_t{key % 2 + 7};
+        if (key % 5 == 0) values["rf"] = "S7";
+      }
+      for (int n = 0; n < 4; ++n)
+        builder.appendFinal(FeatureType::LineString, {{{0, 0}, {20, 20}}}, PropertyMap(values), uint64_t{n + 1u});
+    }
+  }
+  auto payload = std::move(builder).seal();
+  ASSERT_LT(payload->propertySets().size(), payload->features().size());
+  NativeGeometryTileData data(payload);
+  auto layer = data.getLayer("");
+  auto roads = selectionFilter(R"(["==",["get","rc"],6])");
+  auto numbers = selectionFilter(R"(["has","rf"])");
+  auto either = selectionFilter(R"(["any",["==",["get","cat"],7],["has","rf"]])");
+  featureselection::Statistics stats;
+  stats.applied.mode = featureselection::Mode::Verify;
+  auto selection = data.createFeatureSelection({&roads, &numbers, &either}, stats, false);
+  ASSERT_TRUE(selection);
+  for (const auto* filter : {&roads, &numbers, &either})
+  {
+    auto candidates = selection->candidates(*filter, style::expression::EvaluationContext(10.0f));
+    ASSERT_TRUE(candidates.indices);
+    EXPECT_EQ(selectionMatches(*layer, *filter, {layer->featureCount(), std::nullopt}),
+              selectionMatches(*layer, *filter, candidates));
+  }
+  EXPECT_EQ(3u, stats.verifiedGroups);
+  EXPECT_EQ(0u, stats.verificationFailures);
+}
+
+TEST(NativeGeometryTileData, RoadNumberPresenceKeepsAllTypesAndChecksTheOriginalFilter)
+{
+  NativeTileBuilder builder(metadata());
+  std::vector<PropertyMap> values{
+    {{"rc", int64_t{6}}}, {{"rf", "7"}, {"rc", int64_t{6}}}, {{"rf", "S7;E77"}},
+    {{"rf", NullValue{}}}, {{"rf", ""}}, {{"rf", int64_t{6}}}, {{"rf", false}},
+    {{"rf", "S7;E77"}, {"rc", int64_t{8}}}, {{"name", "rf"}}};
+  for (auto& properties : values)
+    builder.appendFinal(FeatureType::LineString, {{{0, 0}, {100, 100}}}, std::move(properties), {});
+  NativeGeometryTileData data(std::move(builder).seal());
+  auto layer = data.getLayer("");
+  auto has = selectionFilter(R"(["has","rf"])");
+  auto refs = selectionFilter(R"(["all",["has","rc"],["has","rf"],["in",";",["get","rf"]]])");
+  auto either = selectionFilter(R"(["any",["has","rf"],["==",["get","rc"],6]])");
+  auto object = selectionFilter(R"(["has","rf",["literal",{"rf":true}]])");
+  auto dynamic = selectionFilter(R"(["has",["string",["get","name"],"other"]])");
+  auto number = selectionFilter(R"(["==",["get","rf"],6])");
+  auto inverted = selectionFilter(R"(["!",["has","rf"]])");
+  std::vector<const style::Filter*> filters{&has, &refs, &either, &object, &dynamic, &number, &inverted};
+  for (auto mode : {featureselection::Mode::Indexed, featureselection::Mode::Verify})
+  {
+    featureselection::Statistics stats;
+    stats.applied.mode = mode;
+    auto selection = data.createFeatureSelection(filters, stats, false);
+    ASSERT_TRUE(selection);
+    for (auto const* filter : filters)
+    {
+      auto candidates = selection->candidates(*filter, style::expression::EvaluationContext(10.0f));
+      if (filter == &has || filter == &refs || filter == &either)
+      {
+        ASSERT_TRUE(candidates.indices);
+        const std::vector<uint32_t> present{1, 2, 3, 4, 5, 6, 7};
+        const std::vector<uint32_t> combined{0, 1, 2, 3, 4, 5, 6, 7};
+        EXPECT_EQ(filter == &either ? combined : present, *candidates.indices);
+      }
+      else EXPECT_FALSE(candidates.indices.has_value());
+      EXPECT_EQ(selectionMatches(*layer, *filter, {layer->featureCount(), std::nullopt}),
+                selectionMatches(*layer, *filter, candidates));
+    }
+    EXPECT_EQ(0u, stats.verificationFailures);
+  }
+  FeatureCandidateLimits limits;
+  limits.postingBytes = 1;
+  featureselection::Statistics stats;
+  stats.applied.mode = featureselection::Mode::Indexed;
+  EXPECT_FALSE(data.createFeatureSelection({&has, &refs}, stats, false, limits));
+  EXPECT_EQ(1u, stats.limitFallbacks);
+}
+
+TEST(NativeGeometryTileData, RoadNumberPresenceSkipsTilesWithoutReferences)
+{
+  NativeGeometryTileData data(selectionPayload());
+  auto filter = selectionFilter(R"(["all",["has","rc"],["has","rf"]])");
+  featureselection::Statistics stats;
+  stats.applied.mode = featureselection::Mode::Verify;
+  auto selection = data.createFeatureSelection({&filter, &filter}, stats, false);
+  ASSERT_TRUE(selection);
+  auto candidates = selection->candidates(filter, style::expression::EvaluationContext(10.0f));
+  ASSERT_TRUE(candidates.indices);
+  EXPECT_EQ(0u, candidates.size());
+  EXPECT_EQ(0u, stats.postingCapacityBytes);
+  EXPECT_EQ(0u, stats.verificationFailures);
 }
 
 TEST(NativeGeometryTileData, CrossingRankSwitchKeepsOtherCandidateKeysAndPinnedLayouts)

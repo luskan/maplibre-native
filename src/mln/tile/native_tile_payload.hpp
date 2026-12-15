@@ -124,6 +124,7 @@ public:
 
 private:
   friend class NativeTileCodec;
+  friend class NativeGeometryComposer;
   struct PropertySlot
   {
     uint64_t hash = 0;

@@ -8,6 +8,7 @@
 #include <mln/layout/pattern_layout.hpp>
 #include <mln/renderer/bucket_parameters.hpp>
 #include <mln/renderer/group_by_layout.hpp>
+#include <mln/renderer/line_visibility.hpp>
 #include <mln/style/filter.hpp>
 #include <mln/style/layers/symbol_layer_impl.hpp>
 #include <mln/renderer/layers/render_fill_layer.hpp>
@@ -588,6 +589,12 @@ void GeometryTileWorker::parse() {
 
     // Create render layers and group by layout
     GroupMap groupMap = groupLayers(*layers);
+    if (*data && (*data)->lineVisibility)
+    {
+        const auto& lines = *(*data)->lineVisibility;
+        if (lines.canShareLines(sourceID))
+            shareLineGeometry(groupMap, lines.sharedLines[0], lines.sharedLines[1]);
+    }
     std::unique_ptr<FeatureSelection> selection;
     if (*data && selectionPolicy.mode != featureselection::Mode::FullScan)
     {

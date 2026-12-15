@@ -17,6 +17,11 @@
 #include <mln/style/layers/line_layer.hpp>
 #include <mln/style/layers/line_layer_impl.hpp>
 #include <mln/renderer/buckets/line_bucket.hpp>
+#include <mln/renderer/line_visibility.hpp>
+#include <mln/renderer/layers/render_line_layer.hpp>
+#include <mln/renderer/property_evaluation_parameters.hpp>
+#include <mln/renderer/group_by_layout.hpp>
+#include <mln/renderer/source_state.hpp>
 #include <mln/style/layers/fill_layer.hpp>
 #include <mln/style/layers/fill_layer_impl.hpp>
 #include <mln/style/layers/symbol_layer.hpp>
@@ -885,6 +890,7 @@ class InspectableCustomTile : public CustomGeometryTile
 public:
   using CustomGeometryTile::CustomGeometryTile;
   using GeometryTile::setData;
+  using GeometryTile::getLayerRenderData;
   const GeometryTileData* data() const { return getData(); }
   bool acceptsResult() const { return acceptsPendingDataResult(); }
   RenderOptimizationPolicy optimizationPolicy() const { return renderOptimizationPolicy(); }
@@ -2157,6 +2163,184 @@ TEST(CustomGeometryTile, CandidatePolicyPinsTracedAndUntracedDeliveriesAndSurviv
       EXPECT_EQ(pinnedPaint.generation * 4 + 2, paintSeen->load());
       EXPECT_EQ(pinnedColor.generation * 4 + 2, colorSeen->load());
     }
+}
+
+namespace
+{
+Filter pathFilter(int rc)
+{
+  Filter filter;
+  const std::string text = R"(["==",["get","rc"],)" + std::to_string(rc) + "]";
+  filter.expression = std::shared_ptr<const expression::Expression>(expression::dsl::createExpression(text.c_str()));
+  return filter;
+}
+}
+
+TEST(CustomGeometryTile, SharedLinePathKeepsSeparatePaintAndFeatureQueries)
+{
+  const auto id = OverscaledTileID(0, 0, 0);
+  std::map<std::string, std::vector<uint8_t>> reference;
+  std::size_t triangles = 0;
+  for (bool share : {false, true})
+  {
+    NativeTileTest test;
+    test.transformState.setSize({512, 512});
+    test.transformState.setLatLngZoom({0, 0}, 0);
+    auto gate = std::make_shared<linevisibility::CategorySwitch>();
+    gate->requiredAttribute = "rc";
+    auto lines = std::make_shared<linevisibility::Options>();
+    lines->accept = [](std::string_view source, std::string_view) noexcept { return source == "source"; };
+    lines->view = gate;
+    lines->category = "cat";
+    lines->switchable = 1u << 7;
+    if (share) lines->sharedLines = {"casing", "fill"};
+    test.options.lineVisibility = lines;
+    NativeTileTest::Receiver receiver(test, id);
+
+    LineLayer casing("casing", "source");
+    LineLayer fill("fill", "source");
+    for (auto* line : {&casing, &fill})
+    {
+      line->setLineCap(LineCapType::Round);
+      line->setLineJoin(LineJoinType::Round);
+      line->setFilter(pathFilter(6));
+    }
+    casing.setLineWidth(PropertyExpression<float>(expression::dsl::createExpression(
+      R"(["+",6,["number",["get","w"]]])")));
+    fill.setLineWidth(PropertyExpression<float>(expression::dsl::createExpression(R"(["number",["get","w"]])")));
+    EXPECT_TRUE(casing.baseImpl->hasLayoutDifference(*fill.baseImpl));
+    RenderLineLayer outer(staticImmutableCast<LineLayer::Impl>(casing.baseImpl));
+    RenderLineLayer inner(staticImmutableCast<LineLayer::Impl>(fill.baseImpl));
+    for (auto* line : {&outer, &inner})
+      static_cast<RenderLayer&>(*line).evaluate(PropertyEvaluationParameters(0));
+    receiver.tile->setLayers({outer.evaluatedProperties, inner.evaluatedProperties});
+    NativeTileBuilder builder({id.canonical, test.state->contract()});
+    for (uint64_t cat : {7, 8})
+      builder.appendFinal(FeatureType::LineString, {{{1000, 2000}, {3000, 2000}}},
+                          {{"rc", int64_t{6}}, {"cat", cat}, {"w", 2.0}}, cat);
+    test.fetch(receiver);
+    ASSERT_EQ(1u, test.requests.size());
+    test.publish(id.canonical, test.requests.at(0), std::move(builder).seal());
+    ASSERT_TRUE(test.waitUntil([&] { return receiver.tile->isComplete(); }));
+    const auto* a = receiver.tile->getLayerRenderData(*casing.baseImpl);
+    const auto* b = receiver.tile->getLayerRenderData(*fill.baseImpl);
+    ASSERT_TRUE(a && b && a->bucket && b->bucket);
+    EXPECT_EQ(share, a->bucket == b->bucket);
+    for (const auto* record : {a, b})
+    {
+      const auto& bucket = static_cast<const LineBucket&>(*record->bucket);
+      ASSERT_TRUE(bucket.hasData());
+      if (!triangles) triangles = bucket.triangles.elements();
+      EXPECT_EQ(triangles, bucket.triangles.elements());
+      EXPECT_EQ(share ? 2u : 1u, bucket.paintPropertyBinders.size());
+      const auto& layerID = record->layerProperties->baseImpl->id;
+      const auto& buffer = *bucket.paintPropertyBinders.at(layerID).interleavedVertexBuffer.sharedVertexVector;
+      ASSERT_GT(buffer.bytes(), 0u);
+      const std::vector<uint8_t> bytes(buffer.data(), buffer.data() + buffer.bytes());
+      if (share) EXPECT_EQ(reference.at(layerID), bytes);
+      else reference.emplace(layerID, bytes);
+    }
+    EXPECT_NE(reference.at("casing"), reference.at("fill"));
+    for (bool hide : {false, true, false})
+    {
+      gate->hidden.store(hide ? 1u << 7 : 0u);
+      for (int16_t y : {2000, 2040})
+      {
+        std::unordered_map<std::string, std::vector<Feature>> result;
+        receiver.tile->queryRenderedFeatures(result, {{2000, y}}, test.transformState,
+          {{"casing", &outer}, {"fill", &inner}}, {}, matrix::identity4(), SourceFeatureState{});
+        EXPECT_EQ(hide ? 1u : 2u, result["casing"].size());
+        EXPECT_EQ(y == 2000 ? (hide ? 1u : 2u) : 0u, result["fill"].size());
+        if (hide)
+        {
+          for (const auto& feature : result["casing"]) EXPECT_EQ(8u, feature.id.get<uint64_t>());
+        }
+      }
+    }
+  }
+}
+
+TEST(CustomGeometryTile, SharedLinePathDoesNotEnableTheSwitchAtAnotherZoom)
+{
+  NativeTileTest test;
+  auto gate = std::make_shared<linevisibility::CategorySwitch>();
+  gate->tileZoom = 9;
+  gate->hidden.store(1u << 7);
+  auto lines = std::make_shared<linevisibility::Options>();
+  lines->view = gate;
+  lines->category = "cat";
+  lines->switchable = 1u << 7;
+  lines->sharedLines = {"casing", "fill"};
+  test.options.lineVisibility = lines;
+  const OverscaledTileID id(10, 568, 347);
+  NativeTileTest::Receiver receiver(test, id);
+  NativeTileBuilder builder({id.canonical, test.state->contract()});
+  builder.appendFinal(FeatureType::LineString, {{{1000, 2000}, {3000, 2000}}}, {{"cat", int64_t{7}}}, uint64_t{7});
+  test.fetch(receiver);
+  ASSERT_EQ(1u, test.requests.size());
+  test.publish(id.canonical, test.requests.at(0), std::move(builder).seal());
+  ASSERT_TRUE(test.waitUntil([&] { return receiver.tile->isComplete(); }));
+  const auto* data = receiver.tile->data();
+  ASSERT_TRUE(data && data->lineVisibility);
+  EXPECT_EQ(lines->sharedLines, data->lineVisibility->sharedLines);
+  EXPECT_FALSE(data->lineVisibility->view);
+  EXPECT_FALSE(data->lineVisibility->accept);
+  std::vector<Feature> result;
+  receiver.tile->querySourceFeatures(result, {});
+  ASSERT_EQ(1u, result.size());
+  EXPECT_EQ(7u, result.front().id.get<uint64_t>());
+}
+
+TEST(CustomGeometryTile, SharedLinePathHonorsLayerSelectionAtAnotherZoom)
+{
+  NativeTileTest test;
+  auto gate = std::make_shared<linevisibility::CategorySwitch>();
+  gate->tileZoom = 9;
+  auto lines = std::make_shared<linevisibility::Options>();
+  lines->view = gate;
+  lines->accept = [](std::string_view source, std::string_view layer) noexcept
+  {
+    return source == "source" && layer == "casing";
+  };
+  lines->sharedLines = {"casing", "fill"};
+  test.options.lineVisibility = lines;
+  const OverscaledTileID id(10, 568, 347);
+  NativeTileTest::Receiver receiver(test, id);
+  test.fetch(receiver);
+  ASSERT_EQ(1u, test.requests.size());
+  test.publish(id.canonical, test.requests.at(0), test.payload(id.canonical));
+  ASSERT_TRUE(test.waitUntil([&] { return receiver.tile->isComplete(); }));
+  ASSERT_TRUE(receiver.tile->data());
+  EXPECT_FALSE(receiver.tile->data()->lineVisibility);
+}
+
+TEST(CustomGeometryTile, SharedLinePathRejectsIncompatibleLayers)
+{
+  for (unsigned variant = 0; variant < 11; ++variant)
+  {
+    LineLayer casing("casing", "source");
+    LineLayer fill("fill", variant == 1 ? "other" : "source");
+    for (auto* line : {&casing, &fill})
+      line->setFilter(pathFilter(6));
+    if (variant == 2) fill.setFilter(pathFilter(7));
+    if (variant == 3) fill.setLineCap(LineCapType::Round);
+    if (variant == 4) fill.setMinZoom(12);
+    if (variant == 5) fill.setSourceLayer("other");
+    if (variant == 6) fill.setVisibility(VisibilityType::None);
+    for (auto* line : {&casing, &fill})
+    {
+      if (variant == 7) line->setLineTrafficRole(1.f);
+      if (variant == 8) line->setLinePattern(expression::Image("pattern"));
+      if (variant == 9) line->setLineRoadComposite(true);
+      if (variant == 10) line->setLineRoadGuardWidth(1.f);
+    }
+    auto groups = groupLayers({
+      makeMutable<LineLayerProperties>(staticImmutableCast<LineLayer::Impl>(casing.baseImpl)),
+      makeMutable<LineLayerProperties>(staticImmutableCast<LineLayer::Impl>(fill.baseImpl))});
+    ASSERT_EQ(2u, groups.size());
+    shareLineGeometry(groups, "casing", "fill");
+    EXPECT_EQ(variant == 0 ? 1u : 2u, groups.size()) << variant;
+  }
 }
 
 TEST(CustomGeometryTile, PaintMemoSurvivesDeferredLinePatternAndPolicyChange)

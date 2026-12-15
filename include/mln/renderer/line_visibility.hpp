@@ -30,10 +30,18 @@ struct CategorySwitch
 // An opt-in probe for flat line layers. The client owns the layer whitelist and the stroke margin.
 struct Options
 {
-  bool (*accept)(std::string_view source, std::string_view layer) noexcept;
+  bool (*accept)(std::string_view source, std::string_view layer) noexcept = nullptr;
   std::string category;
-  uint32_t switchable;
+  uint32_t switchable = 0;
   std::shared_ptr<const CategorySwitch> view {};
+  // The client can nominate a pair of solid lines that use the same path, such as a casing and its fill.
+  std::array<std::string, 2> sharedLines {};
+
+  bool canShareLines(std::string_view source) const noexcept
+  {
+    return !sharedLines[0].empty() && !sharedLines[1].empty() &&
+           (!accept || (accept(source, sharedLines[0]) && accept(source, sharedLines[1])));
+  }
 
   uint32_t categoryMask(const GeometryTileFeature&) const;
   bool hides(const GeometryTileFeature& feature) const

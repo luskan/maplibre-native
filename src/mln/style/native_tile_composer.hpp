@@ -17,6 +17,8 @@ public:
 
   // Properties and IDs are moved into final records, so mutable aliases must be relinquished.
   void append(GeoJSONFeature&&);
+  // Plain lines have no ID or traffic profile. A key must describe the same properties throughout this tile.
+  void appendPlainLine(const LineString<double>&, uint32_t key, const std::function<PropertyMap()>&);
   // The geometry must already use this tile's conversion and normalization contract.
   void appendFinal(FeatureType type, GeometryCollection&& geometry, PropertyMap&& properties, FeatureIdentifier id)
   {
@@ -39,6 +41,12 @@ private:
 
   const NativeTileMetadata metadata_;
   NativeTileBuilder builder_;
+  struct LineProperties
+  {
+    uint32_t key = 0;
+    uint32_t index = UINT32_MAX;
+  };
+  std::vector<LineProperties> lineProperties_;
   bool closed_ = false;
   const bool inspectRoadMetadata_;
 };

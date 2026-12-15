@@ -2,6 +2,7 @@
 #include <mln/util/hash.hpp>
 #include <mln/util/instrumentation.hpp>
 #include <mln/style/filter.hpp>
+#include <mln/style/layers/line_layer_impl.hpp>
 
 #include <mln/style/conversion/stringify.hpp>
 #include <mln/util/rapidjson.hpp>
@@ -59,6 +60,45 @@ GroupMap groupLayers(const std::vector<Immutable<style::LayerProperties>>& layer
         groupMap[createGroupKey(*layer->baseImpl)].push_back(std::move(layer));
     }
     return groupMap;
+}
+
+void shareLineGeometry(GroupMap& groups, const std::string& lower, const std::string& upper)
+{
+  if (lower.empty() || upper.empty() || lower == upper) return;
+  auto first = groups.end();
+  auto second = groups.end();
+  for (auto it = groups.begin(); it != groups.end(); ++it)
+  {
+    if (it->second.size() != 1 || it->first.typeInfo != style::LineLayer::Impl::staticTypeInfo()) continue;
+    const auto& id = it->first.impl->id;
+    if (id == lower) first = it;
+    if (id == upper) second = it;
+  }
+  if (first == groups.end() || second == groups.end()) return;
+
+  const auto& a = first->first;
+  const auto& b = second->first;
+  if (a.source != b.source || a.sourceLayer != b.sourceLayer || a.minZoom != b.minZoom || a.maxZoom != b.maxZoom ||
+      a.visibility != b.visibility || !a.filterExpression || !b.filterExpression ||
+      a.filterExpression->serialize() != b.filterExpression->serialize())
+    return;
+  const auto& left = static_cast<const style::LineLayer::Impl&>(*a.impl);
+  const auto& right = static_cast<const style::LineLayer::Impl&>(*b.impl);
+  const auto simple = [](const style::LineLayer::Impl& line)
+  {
+    return !line.layout.get<style::LineJoin>().isExpression() &&
+           line.layout.get<style::LineTrafficRole>().isUndefined() &&
+           line.layout.get<style::LineRoadComposite>().isUndefined() &&
+           line.layout.get<style::LineSortKey>().isUndefined() && !line.hasRoadGuard() &&
+           line.paint.get<style::LinePattern>().value.isUndefined() &&
+           line.paint.get<style::LineDasharray>().value.isUndefined() &&
+           line.paint.get<style::LineGradient>().value.isUndefined();
+  };
+  if (!simple(left) || !simple(right) || left.layout != right.layout) return;
+
+  // Paint changes must still invalidate the original layers. Only this tile's layout shares the tessellation.
+  first->second.push_back(second->second.front());
+  groups.erase(second);
 }
 
 } // namespace mln

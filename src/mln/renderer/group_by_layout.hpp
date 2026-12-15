@@ -31,6 +31,7 @@ struct LayoutGroupKey {
 using GroupMap = mln::unordered_map<LayoutGroupKey, std::vector<Immutable<style::LayerProperties>>>;
 
 GroupMap groupLayers(const std::vector<Immutable<style::LayerProperties>>&);
+void shareLineGeometry(GroupMap&, const std::string&, const std::string&);
 
 } // namespace mln
 

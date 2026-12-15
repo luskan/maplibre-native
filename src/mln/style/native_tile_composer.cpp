@@ -59,6 +59,33 @@ protected:
   const double squaredTolerance_;
 };
 
+class PlainLine : private TileCoordinates
+{
+public:
+  explicit PlainLine(const NativeTileMetadata& metadata, double tolerance)
+    : TileCoordinates(metadata, tolerance), tolerance_(tolerance) {}
+
+  GeometryCollection convert(const LineString<double>& points) const
+  {
+    for (const auto& point : points)
+      if (!std::isfinite(point.x) || !std::isfinite(point.y))
+        throw std::invalid_argument("Native line requires finite geographic coordinates");
+    const auto projected = vt::project{tolerance_}(points);
+    for (const auto& point : projected)
+      if (!std::isfinite(point.x) || !std::isfinite(point.y))
+        throw std::out_of_range("Native projected coordinate is not finite");
+    if (!(projected.dist > tolerance_)) return {};
+    auto line = simplify(projected);
+    if (line.empty()) return {};
+    GeometryCollection result;
+    result.push_back(std::move(line));
+    return result;
+  }
+
+private:
+  double tolerance_;
+};
+
 // These output predicates follow geojson-vt tile.hpp for conversion revision 1.
 // Projection and simplification use the vendored implementation directly.
 class FinalGeometry : private TileCoordinates
@@ -354,6 +381,29 @@ void NativeGeometryComposer::append(GeoJSONFeature&& feature)
     FinalGeometry final(builder_, metadata_, feature, tolerance, inspectRoadMetadata_);
     vt::vt_geometry::visit(projected, [&final](const auto& value) { final(value); });
     final.finish();
+  }
+  catch (...)
+  {
+    closed_ = true;
+    throw;
+  }
+}
+
+void NativeGeometryComposer::appendPlainLine(const LineString<double>& points, uint32_t key,
+                                             const std::function<PropertyMap()>& makeProperties)
+{
+  checkOpen();
+  try
+  {
+    const auto tolerance = metadata_.conversion.normalizedTolerance(metadata_.tileID.z);
+    auto geometry = PlainLine(metadata_, tolerance).convert(points);
+    if (geometry.empty()) return;
+    if (lineProperties_.empty()) lineProperties_.resize(256);
+    // A collision only replaces a shortcut. Property sets already referenced by other lines stay in the builder.
+    auto& slot = lineProperties_[(key * 2654435761u) >> 24];
+    if (slot.index == UINT32_MAX || slot.key != key)
+      slot = {key, builder_.internProperties(makeProperties())};
+    builder_.appendIndexed(FeatureType::LineString, std::move(geometry), slot.index, NullValue{});
   }
   catch (...)
   {

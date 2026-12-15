@@ -267,10 +267,20 @@ void CustomGeometryTile::setNativeTileData(NativeTilePayloadPtr payload, NativeR
     tiletrace::bindDemand(trace);
     data->trace = trace;
     const auto& lines = options->lineVisibility;
-    if (lines && (!lines->view ||
-                  (lines->view->tileZoom == id.canonical.z &&
-                   (!lines->view->acceptTile || lines->view->acceptTile(ticket.binding()))))) {
-        data->lineVisibility = lines;
+    if (lines) {
+        const auto& view = lines->view;
+        const bool sameZoom = !view || view->tileZoom == id.canonical.z;
+        if ((sameZoom || lines->canShareLines(sourceID)) &&
+            (!view || !view->acceptTile || view->acceptTile(ticket.binding()))) {
+            if (sameZoom) {
+                data->lineVisibility = lines;
+            } else {
+                // A different tile zoom can share a path without inheriting the category switch.
+                auto layout = std::make_shared<linevisibility::Options>();
+                layout->sharedLines = lines->sharedLines;
+                data->lineVisibility = std::move(layout);
+            }
+        }
     }
     nativeInputValidity = ticket.validity();
     nativeTicketInvalidated = false;
