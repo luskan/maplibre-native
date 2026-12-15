@@ -162,6 +162,9 @@ public:
     }
     bool getSingleLine() const { return singleLine; }
 
+    uint32_t lineMask = 0;
+    bool alternateLine = false;
+    bool hiddenByClass(uint32_t hidden) const { return lineMask && (bool(lineMask & hidden) != alternateLine); }
     uint32_t getCrossTileID() const { return crossTileID; }
     void setCrossTileID(uint32_t x) { crossTileID = x; }
 

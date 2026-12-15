@@ -1,6 +1,11 @@
 #include <mln/layout/merge_lines.hpp>
+#include <mln/geometry/anchor.hpp>
 #include <mln/layout/symbol_feature.hpp>
 #include <mln/util/hash.hpp>
+#include <algorithm>
+#include <unordered_set>
+#include <cmath>
+#include <cassert>
 
 namespace mln {
 namespace util {
@@ -86,6 +91,67 @@ void mergeLines(std::vector<SymbolFeature>& features) {
             rightIndex[rightKey] = k;
         }
     }
+}
+
+uint32_t LineVariantIDs::resolve(const std::u16string& text,
+                                 const Anchor& anchor,
+                                 uint32_t mask,
+                                 bool alternate,
+                                 uint32_t id) {
+    const auto& p = anchor.point;
+    if (!mask || text.empty() || !std::isfinite(p.x) || !std::isfinite(p.y)) return id;
+    const auto it = pending.find(Key{text, p.x, p.y, mask, !alternate});
+    if (it == pending.end()) {
+        pending.emplace(Key{text, p.x, p.y, mask, alternate}, id);
+        return id;
+    }
+    const auto shared = it->second;
+    pending.erase(it);
+    return shared;
+}
+
+void mergeLineVariants(std::vector<SymbolFeature>& features, const GeometryTileLayer& layer) {
+    const auto first = std::find_if(features.begin(), features.end(), [](const auto& f) { return f.lineMask; });
+    if (first == features.end()) {
+        mergeLines(features);
+        return;
+    }
+    // A reference can span both classes. Compute anchors from the merged full and reduced lines independently.
+    const auto mask = first->lineMask;
+    std::unordered_set<std::u16string> affected;
+    for (const auto& feature : features) {
+        if (feature.lineMask && feature.formattedText) affected.insert(feature.formattedText->rawText());
+    }
+    std::vector<SymbolFeature> reduced;
+    for (auto& feature : features) {
+        if (!feature.formattedText || !affected.contains(feature.formattedText->rawText())) continue;
+        if (!feature.lineMask) {
+            SymbolFeature& copy = reduced.emplace_back(layer.getFeature(feature.index));
+            copy.index = feature.index;
+            copy.sortKey = feature.sortKey;
+            copy.formattedText = feature.formattedText;
+            copy.icon = feature.icon;
+            copy.lineMask = mask;
+            copy.alternateLine = true;
+        }
+        feature.lineMask = mask;
+    }
+    mergeLines(features);
+    mergeLines(reduced);
+    if (reduced.empty()) return;
+    // Keep each variant at the source feature's priority, including ties in the style sort order.
+    std::vector<SymbolFeature> ordered;
+    ordered.reserve(features.size() + reduced.size());
+    auto next = reduced.begin();
+    for (auto& feature : features) {
+        const auto index = feature.index;
+        ordered.push_back(std::move(feature));
+        if (next != reduced.end() && next->index == index) {
+            ordered.push_back(std::move(*next++));
+        }
+    }
+    assert(next == reduced.end());
+    features.swap(ordered);
 }
 
 } // end namespace util

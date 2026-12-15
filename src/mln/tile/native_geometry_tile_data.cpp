@@ -73,6 +73,7 @@ std::unique_ptr<GeometryTileData> NativeGeometryTileData::clone() const
 {
   auto copy = std::make_unique<NativeGeometryTileData>(payload_);
   copy->trace = trace;
+  copy->lineVisibility = lineVisibility;
   return copy;
 }
 

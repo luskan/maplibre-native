@@ -22,6 +22,7 @@ class NativeTilePayload;
 class NativeRequestState;
 class RenderOptimizationState;
 class NativeTileCache;
+namespace linevisibility { struct Options; }
 
 namespace style {
 
@@ -61,6 +62,7 @@ public:
         std::function<NativeRequestBinding(const CanonicalTileID&)> nativeInputProbe;
         // Nonzero revisions cover every published input change. Zero forces a full probe.
         std::function<uint64_t()> nativeInputRevision;
+        std::shared_ptr<const linevisibility::Options> lineVisibility;
     };
 
     struct Options {

@@ -102,6 +102,7 @@ public:
           zoom(parameters.tileID.overscaledZ),
           paintZoomBias(parameters.paintZoomBias),
           useLineWidthZoomCoveringStops(parameters.useLineWidthZoomCoveringStops),
+          lineVisibility(parameters.lineVisibility),
           overscaling(parameters.tileID.overscaleFactor()),
           hasPattern(false) {
         assert(!group.empty());
@@ -202,7 +203,8 @@ public:
         auto bucket = [&] {
             if constexpr (std::is_same_v<BucketType, LineBucket>) {
                 return std::make_shared<BucketType>(
-                    layout, layerPropertiesMap, zoom, overscaling, paintZoomBias, useLineWidthZoomCoveringStops);
+                    layout, layerPropertiesMap, zoom, overscaling, paintZoomBias, useLineWidthZoomCoveringStops,
+                    lineVisibility);
             } else {
                 return std::make_shared<BucketType>(layout, layerPropertiesMap, zoom, overscaling, paintZoomBias);
             }
@@ -235,6 +237,7 @@ protected:
     const float zoom;
     const float paintZoomBias;
     const bool useLineWidthZoomCoveringStops;
+    const std::shared_ptr<const linevisibility::Options> lineVisibility;
     const uint32_t overscaling;
     std::string sourceLayerID;
     bool hasPattern;

@@ -48,7 +48,7 @@ void TileLayerGroupGL::upload(gfx::UploadPass& uploadPass) {
 }
 
 void TileLayerGroupGL::render(RenderOrchestrator&, PaintParameters& parameters) {
-    if (!enabled) {
+    if (!enabled || (parameters.pass == RenderPass::Translucent && parameters.tileLayerCoverage.contains(getName()))) {
         return;
     }
 

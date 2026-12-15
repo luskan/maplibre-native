@@ -2,6 +2,7 @@
 #include <mln/math/minmax.hpp>
 #include <mln/renderer/layers/render_symbol_layer.hpp>
 #include <mln/renderer/query.hpp>
+#include <mln/renderer/line_visibility.hpp>
 #include <mln/renderer/render_layer.hpp>
 #include <mln/renderer/source_state.hpp>
 #include <mln/style/filter.hpp>
@@ -273,6 +274,7 @@ void FeatureIndex::addFeature(std::unordered_map<std::string, std::vector<Featur
 
             geometryTileFeature = sourceLayer->getFeature(indexedFeature.getIndex());
             assert(geometryTileFeature);
+            if (tileData->lineVisibility && tileData->lineVisibility->hides(*geometryTileFeature)) return;
         }
         FeatureState state;
         if (sourceFeatureState != nullptr) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <mln/renderer/tile_layer_coverage.hpp>
 #include <memory>
 #include <array>
 
@@ -31,6 +32,9 @@ struct CustomLayerRenderParameters {
 
     /// A 4×4 matrix representing the map view’s current near clip projection state.
     std::array<double, 16> nearClippedProjectionMatrix;
+
+    // Set only after a successful in-order GL draw. Leaving this empty keeps the regular tile draws.
+    mutable TileLayerCoverage::Selection renderedTileLayers;
 
     CustomLayerRenderParameters(const PaintParameters&);
 };

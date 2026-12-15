@@ -2,6 +2,7 @@
 #include <mln/renderer/buckets/line_road_length.hpp>
 #include <mln/renderer/bucket_parameters.hpp>
 #include <mln/renderer/line_traffic_code.hpp>
+#include <mln/renderer/line_visibility.hpp>
 #include <mln/style/layers/line_layer_impl.hpp>
 #include <mln/util/math.hpp>
 #include <mln/util/constants.hpp>
@@ -19,12 +20,29 @@ namespace mln {
 
 using namespace style;
 
+uint32_t linevisibility::Options::categoryMask(const GeometryTileFeature& feature) const {
+    if (!switchable || (view && !view->requiredAttribute.empty() && !feature.getValue(view->requiredAttribute))) {
+        return 0;
+    }
+    const auto value = feature.getValue(category);
+    if (!value) return 0;
+    const auto cls = numericValue<double>(*value);
+    if (!cls || !(*cls >= 0 && *cls < 32) || *cls != std::floor(*cls)) return 0;
+    return (1u << static_cast<unsigned>(*cls)) & switchable;
+}
+
+linevisibility::Frame*& linevisibility::frameSlot() noexcept {
+    static thread_local Frame* current = nullptr;
+    return current;
+}
+
 LineBucket::LineBucket(LineBucket::PossiblyEvaluatedLayoutProperties layout_,
                        const std::map<std::string, Immutable<LayerProperties>>& layerPaintProperties,
                        const float zoom_,
                        const uint32_t overscaling_,
                        const float paintZoomBias,
-                       const bool useLineWidthZoomCoveringStops)
+                       const bool useLineWidthZoomCoveringStops,
+                       std::shared_ptr<const linevisibility::Options> config)
     : layout(std::move(layout_)),
       zoom(zoom_),
       overscaling(overscaling_) {
@@ -32,6 +50,16 @@ LineBucket::LineBucket(LineBucket::PossiblyEvaluatedLayoutProperties layout_,
     const float role = layout.get<LineTrafficRole>();
     trafficRole = role == 1.f ? 1 : role == 2.f ? 2 : 0;
     if (trafficRole == 1) pathDistances = std::make_shared<gfx::VertexVector<float>>();
+    if (config && config->accept) {
+        for (const auto& pair : layerPaintProperties) {
+            const auto& layer = static_cast<const LineLayerProperties&>(*pair.second).layerImpl();
+            if (config->accept(layer.source, layer.id)) {
+                visibility = std::make_unique<linevisibility::Index>();
+                visibility->config = std::move(config);
+                break;
+            }
+        }
+    }
     // Layers of one bucket agree on the guard, it is part of their layout difference.
     roadGuardRequired =
         layout.get<LineRoadComposite>() && !layerPaintProperties.empty() &&
@@ -105,8 +133,12 @@ void LineBucket::addFeature(const GeometryTileFeature& feature,
         }
     }
     auto const vertexStart = vertices.elements();
+    const auto indexStart = triangles.elements();
     for (auto& line : geometryCollection) {
         addGeometry(line, feature, canonical);
+    }
+    if (visibility && visibility->config->switchable && triangles.elements() > indexStart) {
+        visibility->record(indexStart, triangles.elements(), visibility->config->categoryMask(feature));
     }
     if (trafficRole != 0 && vertices.elements() > vertexStart) {
         const auto id = feature.getID();
@@ -346,6 +378,7 @@ bool LineBucket::releaseFeatureStateData() {
 }
 
 void LineBucket::layoutDone() {
+    if (visibility && !visibility->build(segments, vertices, triangles)) visibility.reset();
     trafficRanges.finish();
     trafficVertexCount = static_cast<uint32_t>(vertices.elements());
 }

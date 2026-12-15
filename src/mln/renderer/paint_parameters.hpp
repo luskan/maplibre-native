@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mln/renderer/render_pass.hpp>
+#include <mln/renderer/tile_layer_coverage.hpp>
 #include <mln/renderer/render_light.hpp>
 #include <mln/renderer/render_source.hpp>
 #include <mln/map/mode.hpp>
@@ -82,6 +83,9 @@ public:
     PatternAtlas& patternAtlas;
 
     RenderPass pass = RenderPass::Opaque;
+#if MLN_RENDER_BACKEND_OPENGL
+    TileLayerCoverage tileLayerCoverage;
+#endif
     MapMode mapMode;
     MapDebugOptions debugOptions;
     TimePoint timePoint;

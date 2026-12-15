@@ -5,6 +5,7 @@
 #include <mln/renderer/buckets/symbol_bucket.hpp>
 #include <mln/renderer/render_layer.hpp>
 #include <mln/renderer/render_tile.hpp>
+#include <mln/renderer/line_visibility.hpp>
 #include <mln/renderer/update_parameters.hpp>
 #include <mln/tile/geometry_tile.hpp>
 #include <mln/util/instrumentation.hpp>
@@ -259,6 +260,7 @@ void Placement::placeSymbolBucket(const BucketPlacementData& params, std::set<ui
                          getAvoidEdges(symbolBucket, renderTile.matrix)};
     for (const SymbolInstance& symbol : getSortedSymbols(params, ctx.pixelRatio)) {
         if (!symbol.check(SYM_GUARD_LOC)) continue;
+        if (symbol.lineMask && symbol.hiddenByClass(linevisibility::Frame::hiddenSymbols())) continue;
         if (seenCrossTileIDs.contains(symbol.getCrossTileID())) continue;
         placeSymbol(symbol, ctx);
 
@@ -1021,7 +1023,9 @@ void Placement::updateBucketOpacities(SymbolBucket& bucket,
 
     for (SymbolInstance& symbolInstance : bucket.symbolInstances) {
         if (!symbolInstance.check(SYM_GUARD_LOC)) continue;
-        bool isDuplicate = seenCrossTileIDs.contains(symbolInstance.getCrossTileID());
+        const bool hidden = symbolInstance.lineMask &&
+                            symbolInstance.hiddenByClass(linevisibility::Frame::hiddenSymbols());
+        bool isDuplicate = hidden || seenCrossTileIDs.contains(symbolInstance.getCrossTileID());
 
         auto it = opacities.find(symbolInstance.getCrossTileID());
         auto opacityState = defaultOpacityState;
@@ -1031,7 +1035,7 @@ void Placement::updateBucketOpacities(SymbolBucket& bucket,
             opacityState = it->second;
         }
 
-        seenCrossTileIDs.insert(symbolInstance.getCrossTileID());
+        if (!hidden) seenCrossTileIDs.insert(symbolInstance.getCrossTileID());
 
         if (symbolInstance.hasText() || symbolInstance.hasIcon()) {
             if (!symbolInstance.checkIndexes(bucket.text.placedSymbols.size(),
@@ -1475,6 +1479,7 @@ void TilePlacement::placeLayers(const RenderLayerReferences& layers) {
     for (const auto& intersection : intersections) {
         const SymbolInstance& symbol = intersection.symbol;
         const PlacementContext& ctx = intersection.ctx;
+        if (symbol.lineMask && symbol.hiddenByClass(linevisibility::Frame::hiddenSymbols())) continue;
         currentIntersectionPriority = intersection.priority;
         if (seenCrossTileIDs.contains(symbol.getCrossTileID())) continue;
         JointPlacement placement = placeSymbol(symbol, ctx);

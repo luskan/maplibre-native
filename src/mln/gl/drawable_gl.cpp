@@ -1,5 +1,6 @@
 #include <mln/gl/drawable_gl.hpp>
 #include <mln/renderer/bucket.hpp>
+#include <mln/renderer/line_visibility.hpp>
 #include <mln/renderer/buckets/symbol_bucket.hpp>
 #include <mln/gl/drawable_gl_impl.hpp>
 #include <mln/gl/texture2d.hpp>
@@ -72,7 +73,14 @@ void DrawableGL::draw(PaintParameters& parameters) const {
         const auto& mlSeg = glSeg.getSegment();
         if (mlSeg.indexLength > 0 && glSeg.getVertexArray().isValid()) {
             context.bindVertexArray = glSeg.getVertexArray().getID();
-            context.draw(glSeg.getMode(), mlSeg.indexOffset, mlSeg.indexLength);
+            if (auto* frame = linevisibility::frameSlot()) {
+                auto draw = [&](std::size_t offset, std::size_t count) { context.draw(glSeg.getMode(), offset, count); };
+                if (!frame->submit(static_cast<const gfx::Drawable*>(this), mlSeg.indexOffset, mlSeg.indexLength,
+                                   mlSeg.vertexLength, draw))
+                    continue;
+            } else {
+                context.draw(glSeg.getMode(), mlSeg.indexOffset, mlSeg.indexLength);
+            }
             if (const auto& bucket = getBucket(); bucket && getEnableColor() && getTileID()) {
                 const auto& id = *getTileID();
                 const tiletrace::ViewTile key{id.canonical.x, id.canonical.y, id.wrap, id.canonical.z, id.overscaledZ};

@@ -82,8 +82,9 @@ private:
                     float layoutIconSize,
                     SymbolContent iconType);
 
-    bool anchorIsTooClose(const std::u16string& text, float repeatDistance, const Anchor&);
+    bool anchorIsTooClose(const std::u16string& text, float repeatDistance, const Anchor&, bool);
     std::map<std::u16string, std::vector<Anchor>> compareText;
+    std::map<std::u16string, std::vector<Anchor>> switchableText;
 
     void addToDebugBuffers(SymbolBucket&);
 

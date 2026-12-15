@@ -40,6 +40,9 @@ void DrawableCustomLayerHostTweaker::execute([[maybe_unused]] gfx::Drawable& dra
 #endif
 
     host->render(parameters);
+#if MLN_RENDER_BACKEND_OPENGL
+    paintParameters.tileLayerCoverage.include(std::move(parameters.renderedTileLayers));
+#endif
 
     // Reset the view back to our original one, just in case the CustomLayer
     // changed the viewport or Framebuffer.

@@ -1,6 +1,7 @@
 #include <mln/text/cross_tile_symbol_index.hpp>
 
 #include <mln/layout/symbol_instance.hpp>
+#include <mln/layout/merge_lines.hpp>
 #include <mln/renderer/buckets/symbol_bucket.hpp>
 #include <mln/renderer/render_tile.hpp>
 #include <mln/tile/tile.hpp>
@@ -178,11 +179,26 @@ bool CrossTileSymbolLayerIndex::addBucket(const OverscaledTileID& tileID,
         }
     }
 
+    util::LineVariantIDs variants;
     for (auto& symbolInstance : bucket.symbolInstances) {
-        if (symbolInstance.check(SYM_GUARD_LOC) && !symbolInstance.getCrossTileID()) {
-            // symbol did not match any known symbol, assign a new id
+        if (!symbolInstance.check(SYM_GUARD_LOC)) continue;
+        if (!symbolInstance.getCrossTileID()) {
             symbolInstance.setCrossTileID(++maxCrossTileID);
             thisZoomUsedCrossTileIDs.insert(symbolInstance.getCrossTileID());
+        }
+        const auto id = symbolInstance.getCrossTileID();
+        if (symbolInstance.lineMask && id != SymbolInstance::invalidCrossTileID &&
+            bucket.layout->get<style::TextRotationAlignment>() == style::AlignmentType::Viewport &&
+            bucket.layout->get<style::IconRotationAlignment>() == style::AlignmentType::Viewport) {
+            const auto shared = variants.resolve(symbolInstance.getKey(),
+                                                 symbolInstance.getAnchor(),
+                                                 symbolInstance.lineMask,
+                                                 symbolInstance.alternateLine,
+                                                 id);
+            if (shared != id) {
+                thisZoomUsedCrossTileIDs.erase(id);
+                symbolInstance.setCrossTileID(shared);
+            }
         }
     }
 

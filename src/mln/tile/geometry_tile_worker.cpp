@@ -619,7 +619,8 @@ void GeometryTileWorker::parse() {
             .pixelRatio = pixelRatio,
             .layerType = leaderImpl.getTypeInfo(),
             .paintZoomBias = paintZoomBias,
-            .useLineWidthZoomCoveringStops = useLineWidthZoomCoveringStops};
+            .useLineWidthZoomCoveringStops = useLineWidthZoomCoveringStops,
+            .lineVisibility = (*data)->lineVisibility};
 
         auto geometryLayer = (*data)->getLayer(leaderImpl.sourceLayer);
         if (!geometryLayer) {

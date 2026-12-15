@@ -226,6 +226,7 @@ private:
 
     CrossTileSymbolIndex crossTileSymbolIndex;
     PlacementController placementController;
+    uint32_t hiddenLineSymbols = 0;
 
     const bool backgroundLayerAsColor;
     bool contextLost = false;

@@ -12,6 +12,8 @@
 
 namespace mln {
 
+namespace linevisibility { struct Index; struct Options; }
+
 class BucketParameters;
 class RenderLineLayer;
 
@@ -27,7 +29,8 @@ public:
                float zoom,
                uint32_t overscaling,
                float paintZoomBias = 0,
-               bool useLineWidthZoomCoveringStops = false);
+               bool useLineWidthZoomCoveringStops = false,
+               std::shared_ptr<const linevisibility::Options> lineVisibility = nullptr);
     ~LineBucket() override;
 
     void addFeature(const GeometryTileFeature&,
@@ -109,6 +112,7 @@ public:
     TriangleIndexVector& triangles = *sharedTriangles;
 
     SegmentVector segments;
+    std::unique_ptr<linevisibility::Index> visibility;
 
     std::map<std::string, LineBinders> paintPropertyBinders;
 

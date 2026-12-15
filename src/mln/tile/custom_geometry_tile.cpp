@@ -2,6 +2,7 @@
 #include <mln/tile/geojson_tile_data.hpp>
 #include <mln/tile/native_geometry_tile_data.hpp>
 #include <mln/renderer/query.hpp>
+#include <mln/renderer/line_visibility.hpp>
 #include <mln/renderer/tile_parameters.hpp>
 #include <mln/actor/scheduler.hpp>
 #include <mln/util/string.hpp>
@@ -265,6 +266,12 @@ void CustomGeometryTile::setNativeTileData(NativeTilePayloadPtr payload, NativeR
     tiletrace::mark(trace, tiletrace::Delivered);
     tiletrace::bindDemand(trace);
     data->trace = trace;
+    const auto& lines = options->lineVisibility;
+    if (lines && (!lines->view ||
+                  (lines->view->tileZoom == id.canonical.z &&
+                   (!lines->view->acceptTile || lines->view->acceptTile(ticket.binding()))))) {
+        data->lineVisibility = lines;
+    }
     nativeInputValidity = ticket.validity();
     nativeTicketInvalidated = false;
     nativeDataCurrent = acceptedNativeValidity && bindingIsCurrent(*acceptedNativeValidity);
@@ -340,6 +347,7 @@ void CustomGeometryTile::querySourceFeatures(std::vector<Feature>& result, const
         auto featureCount = layer->featureCount();
         for (std::size_t i = 0; i < featureCount; i++) {
             auto feature = layer->getFeature(i);
+            if (data->lineVisibility && data->lineVisibility->hides(*feature)) continue;
 
             // Apply filter, if any
             if (queryOptions.filter && !(*queryOptions.filter)(style::expression::EvaluationContext{

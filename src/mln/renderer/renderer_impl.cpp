@@ -421,6 +421,9 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
     const auto drawableTranslucentPass = [&] {
         const auto debugGroup(parameters.renderPass->createDebugGroup("drawables-translucent"));
         parameters.pass = RenderPass::Translucent;
+#if MLN_RENDER_BACKEND_OPENGL
+        parameters.tileLayerCoverage.clear();
+#endif
         parameters.depthRangeSize = 1 - (orchestrator.numLayerGroups() + 2) * PaintParameters::numSublayers *
                                             PaintParameters::depthEpsilon;
 
@@ -433,6 +436,9 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
             }
         });
 
+#if MLN_RENDER_BACKEND_OPENGL
+        parameters.tileLayerCoverage.clear();
+#endif
         // Finally, render any legacy layers which have not been converted to drawables.
         // Note that they may be out of order, this is just a temporary fix for `RenderLocationIndicatorLayer` (#2216)
         parameters.depthRangeSize = 1 - (layerRenderItems.size() + 2) * PaintParameters::numSublayers *

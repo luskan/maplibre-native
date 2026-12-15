@@ -6,6 +6,8 @@
 #include <mln/gfx/line_drawable_data.hpp>
 #include <mln/geometry/line_atlas.hpp>
 #include <mln/renderer/buckets/line_bucket.hpp>
+#include <mln/renderer/line_visibility.hpp>
+#include <mln/style/layers/line_layer_impl.hpp>
 #include <mln/renderer/layer_group.hpp>
 #include <mln/renderer/paint_parameters.hpp>
 #include <mln/renderer/render_tile.hpp>
@@ -230,6 +232,26 @@ void LineLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParameters
         constexpr bool inViewportPixelUnits = false; // from RenderTile::translatedMatrix
         const auto matrix = getTileMatrix(
             tileID, parameters, translation, anchor, nearClipped, inViewportPixelUnits, drawable);
+
+#if MLN_RENDER_BACKEND_OPENGL
+        if (auto* frame = linevisibility::frameSlot(); frame && drawable.getBucket()) {
+            const auto& bucket = static_cast<const LineBucket&>(*drawable.getBucket());
+            const auto& impl = static_cast<const LineLayerProperties&>(*evaluatedProperties).layerImpl();
+            if (bucket.visibility && bucket.visibility->config->accept(impl.source, impl.id)) {
+                const auto type = static_cast<LineType>(drawable.getType());
+                const auto width = evaluated.get<LineWidth>().constantOr(
+                    binders->statistics<LineWidth>().max().value_or(-1.0f));
+                // Offset, gap and traffic can move the painted edge outside the ordinary line extrusion.
+                const bool bounded = (type == LineType::Simple || type == LineType::Road) &&
+                                     !bucket.trafficCodes && width >= 0.0f &&
+                                     evaluated.get<LineOffset>().constantOr(1.0f) == 0.0f &&
+                                     evaluated.get<LineGapWidth>().constantOr(1.0f) == 0.0f &&
+                                     evaluated.get<LineBlur>().constantOr(1.0f) == 0.0f;
+                const auto pad = bounded ? tileID.pixelsToTileUnits(3.0f * width + 8.0f, zoom) : -1.0f;
+                frame->track(&drawable, *bucket.visibility, matrix, pad, tileID.canonical.z);
+            }
+        }
+#endif
 
 #if !MLN_UBO_CONSOLIDATION
         auto& drawableUniforms = drawable.mutableUniformBuffers();

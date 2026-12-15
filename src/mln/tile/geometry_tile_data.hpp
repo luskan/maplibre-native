@@ -17,6 +17,7 @@ class MapLibreTile;
 namespace mln {
 
 class CanonicalTileID;
+namespace linevisibility { struct Options; }
 
 // Normalized vector tile coordinates.
 // Each geometry coordinate represents a point in a bidimensional space,
@@ -87,6 +88,7 @@ public:
 class GeometryTileData {
 public:
     tiletrace::Context trace;
+    std::shared_ptr<const linevisibility::Options> lineVisibility;
     virtual ~GeometryTileData() = default;
     virtual std::unique_ptr<GeometryTileData> clone() const = 0;
 

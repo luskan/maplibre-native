@@ -4,6 +4,7 @@
 #include <mln/layout/clip_lines.hpp>
 #include <mln/math/angles.hpp>
 #include <mln/renderer/bucket_parameters.hpp>
+#include <mln/renderer/line_visibility.hpp>
 #include <mln/renderer/layers/render_symbol_layer.hpp>
 #include <mln/renderer/render_static_data.hpp>
 #include <mln/text/get_anchors.hpp>
@@ -186,6 +187,9 @@ SymbolLayout::SymbolLayout(const BucketParameters& parameters,
         SymbolFeature ft(std::move(feature));
 
         ft.index = i;
+        if (parameters.lineVisibility && parameters.lineVisibility->view) {
+            ft.lineMask = parameters.lineVisibility->categoryMask(ft);
+        }
 
         if (hasText) {
             auto formatted = layout->evaluate<TextField>(zoom, ft, layoutParameters.availableImages, canonicalID);
@@ -321,7 +325,11 @@ SymbolLayout::SymbolLayout(const BucketParameters& parameters,
     }
 
     if (layout->get<SymbolPlacement>() == SymbolPlacementType::Line) {
-        util::mergeLines(features);
+        if (parameters.lineVisibility && parameters.lineVisibility->view) {
+            util::mergeLineVariants(features, *sourceLayer);
+        } else {
+            util::mergeLines(features);
+        }
     }
     if (layoutParameters.timingCounts)
         *layoutParameters.timingCounts = {candidates.size(), matchedFeatures, true};
@@ -773,6 +781,7 @@ void SymbolLayout::prepareSymbols(const GlyphMap& glyphMap,
     }
 
     compareText.clear();
+    switchableText.clear();
 }
 
 void SymbolLayout::addFeature(const std::size_t layoutFeatureIndex,
@@ -866,6 +875,8 @@ void SymbolLayout::addFeature(const std::size_t layoutFeatureIndex,
                                          variableAnchorOffsets,
                                          allowVerticalPlacement,
                                          iconType);
+            symbolInstances.back().lineMask = feature.lineMask;
+            symbolInstances.back().alternateLine = feature.alternateLine;
 
             if (sortFeaturesByKey) {
                 if (!sortKeyRanges.empty() && sortKeyRanges.back().sortKey == feature.sortKey) {
@@ -915,7 +926,8 @@ void SymbolLayout::addFeature(const std::size_t layoutFeatureIndex,
             auto sharedData = createSymbolInstanceSharedData(std::move(line));
             for (auto& anchor : anchors) {
                 if (!feature.formattedText ||
-                    !anchorIsTooClose(feature.formattedText->rawText(), textRepeatDistance, anchor)) {
+                    !anchorIsTooClose(
+                        feature.formattedText->rawText(), textRepeatDistance, anchor, feature.alternateLine)) {
                     addSymbolInstance(anchor, sharedData);
                 }
             }
@@ -979,18 +991,17 @@ void SymbolLayout::addFeature(const std::size_t layoutFeatureIndex,
     }
 }
 
-bool SymbolLayout::anchorIsTooClose(const std::u16string& text, const float repeatDistance, const Anchor& anchor) {
-    if (!compareText.contains(text)) {
-        compareText.emplace(text, Anchors());
-    } else {
-        const auto& otherAnchors = compareText.find(text)->second;
-        for (const Anchor& otherAnchor : otherAnchors) {
-            if (util::dist<float>(anchor.point, otherAnchor.point) < repeatDistance) {
-                return true;
-            }
+bool SymbolLayout::anchorIsTooClose(const std::u16string& text,
+                                     const float repeatDistance,
+                                     const Anchor& anchor,
+                                     bool alternateLine) {
+    auto& anchors = (alternateLine ? switchableText : compareText)[text];
+    for (const Anchor& other : anchors) {
+        if (util::dist<float>(anchor.point, other.point) < repeatDistance) {
+            return true;
         }
     }
-    compareText[text].push_back(anchor);
+    anchors.push_back(anchor);
     return false;
 }
 

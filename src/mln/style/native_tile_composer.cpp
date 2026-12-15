@@ -1,5 +1,7 @@
 #include <mln/style/custom_tile_conversion.hpp>
 #include <mln/style/native_tile_composer.hpp>
+#include <mln/style/native_area_projector.hpp>
+#include <bit>
 
 #include <mapbox/geojsonvt/convert.hpp>
 
@@ -15,17 +17,57 @@ namespace
 
 namespace vt = mapbox::geojsonvt::detail;
 
+class TileCoordinates
+{
+protected:
+  explicit TileCoordinates(const NativeTileMetadata& metadata, double tolerance)
+    : tile_(metadata.tileID), extent_(metadata.conversion.extent), scale_(std::ldexp(1.0, metadata.tileID.z)),
+      squaredTolerance_(tolerance * tolerance) {}
+
+  int16_t coordinate(double value) const
+  {
+    const auto rounded = std::round(value);
+    if (!std::isfinite(rounded) || rounded < std::numeric_limits<int16_t>::min() ||
+        rounded > std::numeric_limits<int16_t>::max())
+    {
+      throw std::out_of_range("Native tile coordinate is outside int16 range");
+    }
+    return static_cast<int16_t>(rounded);
+  }
+
+  GeometryCoordinate quantize(const vt::vt_point& point) const
+  {
+    return {coordinate((point.x * scale_ - tile_.x) * extent_),
+            coordinate((point.y * scale_ - tile_.y) * extent_)};
+  }
+
+  template<class Line>
+  GeometryCoordinates simplify(const Line& line) const
+  {
+    GeometryCoordinates coordinates;
+    coordinates.reserve(line.size());
+    for (const auto& point : line)
+    {
+      if (point.z > squaredTolerance_) coordinates.push_back(quantize(point));
+    }
+    return coordinates;
+  }
+
+  const CanonicalTileID tile_;
+  const uint16_t extent_;
+  const double scale_;
+  const double squaredTolerance_;
+};
+
 // These output predicates follow geojson-vt tile.hpp for conversion revision 1.
 // Projection and simplification use the vendored implementation directly.
-class FinalGeometry
+class FinalGeometry : private TileCoordinates
 {
 public:
   FinalGeometry(NativeTileBuilder& builder, const NativeTileMetadata& metadata, GeoJSONFeature& feature,
                 double tolerance, bool inspectRoadMetadata)
-    : builder_(builder), metadata_(metadata), feature_(feature),
-      scale_(std::ldexp(1.0, metadata.tileID.z)),
-      inspectRoadMetadata_(inspectRoadMetadata), tolerance_(tolerance),
-      squaredTolerance_(tolerance_ * tolerance_)
+    : TileCoordinates(metadata, tolerance), builder_(builder), feature_(feature),
+      inspectRoadMetadata_(inspectRoadMetadata), tolerance_(tolerance)
   {
   }
 
@@ -112,35 +154,6 @@ public:
   }
 
 private:
-  int16_t coordinate(double value) const
-  {
-    const auto rounded = std::round(value);
-    if (!std::isfinite(rounded) || rounded < std::numeric_limits<int16_t>::min() ||
-        rounded > std::numeric_limits<int16_t>::max())
-    {
-      throw std::out_of_range("Native tile coordinate is outside int16 range");
-    }
-    return static_cast<int16_t>(rounded);
-  }
-
-  GeometryCoordinate quantize(const vt::vt_point& point) const
-  {
-    return {coordinate((point.x * scale_ - metadata_.tileID.x) * metadata_.conversion.extent),
-            coordinate((point.y * scale_ - metadata_.tileID.y) * metadata_.conversion.extent)};
-  }
-
-  template<class Line>
-  GeometryCoordinates simplify(const Line& line) const
-  {
-    GeometryCoordinates coordinates;
-    coordinates.reserve(line.size());
-    for (const auto& point : line)
-    {
-      if (point.z > squaredTolerance_) coordinates.push_back(quantize(point));
-    }
-    return coordinates;
-  }
-
   struct RoadProfileVertices {
     std::size_t first;
     std::size_t last;
@@ -217,16 +230,87 @@ private:
   };
 
   NativeTileBuilder& builder_;
-  const NativeTileMetadata& metadata_;
   GeoJSONFeature& feature_;
-  const double scale_;
   const bool inspectRoadMetadata_;
   const double tolerance_;
-  const double squaredTolerance_;
   std::optional<Pending> pending_;
 };
 
 } // namespace
+
+struct NativeAreaProjector::Impl : TileCoordinates
+{
+  struct Latitude
+  {
+    double degrees = std::numeric_limits<double>::infinity();
+    double y = 0;
+  };
+
+  explicit Impl(const NativeTileMetadata& metadata)
+    : TileCoordinates(metadata, metadata.conversion.normalizedTolerance(metadata.tileID.z)),
+      tolerance(metadata.conversion.normalizedTolerance(metadata.tileID.z))
+  {
+    if (metadata.conversion.clip || metadata.conversion.wrap)
+      throw std::invalid_argument("Area projection needs clipped, unwrapped input");
+  }
+
+  double tolerance;
+  std::array<Latitude, 8192> rows;
+  vt::vt_linear_ring projected;
+
+  vt::vt_point project(const Point<double>& point)
+  {
+    // The grid repeats latitudes. Never merge nearby coordinates introduced by clipping.
+    auto bits = std::bit_cast<uint64_t>(point.y);
+    bits ^= bits >> 32;
+    bits ^= bits >> 16;
+    auto& row = rows[bits % rows.size()];
+    if (row.degrees == point.y)
+      return {point.x / 360.0 + 0.5, row.y};
+    const auto p = vt::project{tolerance}(point);
+    row = {point.y, p.y};
+    return p;
+  }
+
+  std::optional<GeometryCollection> convert(std::span<const Point<double>> ring)
+  {
+    if (ring.size() < 4 || ring.front() != ring.back())
+      throw std::invalid_argument("Expected a closed area ring");
+    projected.clear();
+    projected.reserve(ring.size());
+    for (const auto& point : ring)
+    {
+      if (!std::isfinite(point.x) || !std::isfinite(point.y))
+        throw std::invalid_argument("Area projection requires finite geographic coordinates");
+      projected.push_back(project(point));
+    }
+
+    // Use the same sum and strict comparison as geojson-vt before spending time on simplification.
+    double area = 0;
+    for (std::size_t i = 1; i < projected.size(); ++i)
+    {
+      const auto& a = projected[i - 1];
+      const auto& b = projected[i];
+      area += a.x * b.y - b.x * a.y;
+    }
+    if (!(std::abs(area / 2) > squaredTolerance_))
+      return std::nullopt;
+    vt::simplify(projected, tolerance);
+    GeometryCollection result;
+    result.push_back(simplify(projected));
+    return fixupPolygons(result);
+  }
+};
+
+NativeAreaProjector::NativeAreaProjector(const NativeTileMetadata& metadata)
+  : impl_(std::make_unique<Impl>(metadata)) {}
+
+NativeAreaProjector::~NativeAreaProjector() = default;
+
+std::optional<GeometryCollection> NativeAreaProjector::convert(std::span<const Point<double>> ring)
+{
+  return impl_->convert(ring);
+}
 
 NativeGeometryComposer::NativeGeometryComposer(NativeTileMetadata metadata)
   : NativeGeometryComposer(std::move(metadata), true) {}

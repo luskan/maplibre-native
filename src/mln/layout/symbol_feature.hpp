@@ -30,6 +30,8 @@ public:
     std::optional<style::expression::Image> icon;
     float sortKey = 0.0f;
     std::size_t index = 0;
+    uint32_t lineMask = 0;
+    bool alternateLine = false;
 };
 
 } // namespace mln

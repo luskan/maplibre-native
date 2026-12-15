@@ -1,4 +1,5 @@
 #include <mln/renderer/render_orchestrator.hpp>
+#include <mln/renderer/line_visibility.hpp>
 #include <mln/util/panel_frame.hpp>
 #include <mln/util/projection.hpp>
 
@@ -545,10 +546,13 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
             placementUpdatePeriodOverride = std::optional<Duration>(Milliseconds(30));
         }
 
-        renderTreeParameters->placementChanged = !placementController.placementIsRecent(
-            updateParameters->timePoint,
-            static_cast<float>(updateParameters->transformState.getZoom()),
-            placementUpdatePeriodOverride);
+        const uint32_t hidden = linevisibility::Frame::hiddenSymbols();
+        renderTreeParameters->placementChanged =
+            hidden != hiddenLineSymbols ||
+            !placementController.placementIsRecent(updateParameters->timePoint,
+                                                    static_cast<float>(updateParameters->transformState.getZoom()),
+                                                    placementUpdatePeriodOverride);
+        hiddenLineSymbols = hidden;
         symbolBucketsChanged |= renderTreeParameters->placementChanged;
         if (renderTreeParameters->placementChanged) {
             Mutable<Placement> placement = Placement::create(updateParameters, placementController.getPlacement());
