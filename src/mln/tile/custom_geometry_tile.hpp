@@ -72,7 +72,6 @@ private:
     const uint64_t nativeSourceEpoch;
     tiletrace::Context traceDemand;
     bool stale = true;
-    std::string sourceID;
     TileNecessity necessity;
     Immutable<style::CustomGeometrySource::TileOptions> options;
     ActorRef<style::CustomTileLoader> loader;

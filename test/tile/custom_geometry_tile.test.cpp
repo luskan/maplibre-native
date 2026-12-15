@@ -2270,12 +2270,24 @@ TEST(CustomGeometryTile, SharedLinePathDoesNotEnableTheSwitchAtAnotherZoom)
   lines->view = gate;
   lines->category = "cat";
   lines->switchable = 1u << 7;
+  lines->accept = [](std::string_view source, std::string_view layer) noexcept
+  {
+    return source == "source" && (layer == "casing" || layer == "fill");
+  };
   lines->sharedLines = {"casing", "fill"};
   test.options.lineVisibility = lines;
   const OverscaledTileID id(10, 568, 347);
   NativeTileTest::Receiver receiver(test, id);
+  LineLayer casing("casing", "source");
+  LineLayer fill("fill", "source");
+  casing.setFilter(pathFilter(6));
+  fill.setFilter(pathFilter(6));
+  receiver.tile->setLayers({
+    makeMutable<LineLayerProperties>(staticImmutableCast<LineLayer::Impl>(casing.baseImpl)),
+    makeMutable<LineLayerProperties>(staticImmutableCast<LineLayer::Impl>(fill.baseImpl))});
   NativeTileBuilder builder({id.canonical, test.state->contract()});
-  builder.appendFinal(FeatureType::LineString, {{{1000, 2000}, {3000, 2000}}}, {{"cat", int64_t{7}}}, uint64_t{7});
+  builder.appendFinal(FeatureType::LineString, {{{1000, 2000}, {3000, 2000}}},
+                      {{"cat", int64_t{7}}, {"rc", int64_t{6}}}, uint64_t{7});
   test.fetch(receiver);
   ASSERT_EQ(1u, test.requests.size());
   test.publish(id.canonical, test.requests.at(0), std::move(builder).seal());
@@ -2285,6 +2297,10 @@ TEST(CustomGeometryTile, SharedLinePathDoesNotEnableTheSwitchAtAnotherZoom)
   EXPECT_EQ(lines->sharedLines, data->lineVisibility->sharedLines);
   EXPECT_FALSE(data->lineVisibility->view);
   EXPECT_FALSE(data->lineVisibility->accept);
+  const auto* a = receiver.tile->getLayerRenderData(*casing.baseImpl);
+  const auto* b = receiver.tile->getLayerRenderData(*fill.baseImpl);
+  ASSERT_TRUE(a && b && a->bucket && b->bucket);
+  EXPECT_EQ(a->bucket, b->bucket);
   std::vector<Feature> result;
   receiver.tile->querySourceFeatures(result, {});
   ASSERT_EQ(1u, result.size());
