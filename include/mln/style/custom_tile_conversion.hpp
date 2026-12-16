@@ -25,7 +25,7 @@ struct CustomTileConversionSpec {
     double squaredNormalizedTolerance = 0.0;
 };
 
-// An identified pre-clipped road may occupy less than the usual line tolerance and still have distinct tile coordinates.
+// A pre-clipped road marked by the producer keeps its line and every point, it may be shorter than the usual line tolerance.
 inline bool retainShortTileLine(const GeoJSONFeature& feature) {
     if (!feature.geometry.is<mapbox::geometry::line_string<double>>()) return false;
     static const std::string key = "__automapa_retain_short_line";

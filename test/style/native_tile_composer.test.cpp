@@ -188,18 +188,30 @@ TEST(NativeGeometryComposer, RetainsSelectedShortRoadsBetweenOrdinaryFeatures)
   EXPECT_EQ(FeatureIdentifier(uint64_t{4}), payload->features()[2].id);
 }
 
-TEST(NativeGeometryComposer, PlainTilesSkipTrafficMetadataInBothConverters)
+TEST(NativeGeometryComposer, PlainTilesKeepMarkedShortRoadsButSkipTrafficMetadata)
 {
   auto opts = options();
   FeatureCollection roads;
   roads.emplace_back(line({{0, 0}, {2, 0}}));
   roads.back().properties["__automapa_retain_short_line"] = true;
+  roads.emplace_back(line({{0, 10}, {2, 10}}));
   ASSERT_EQ(1u, compose(roads)->features().size());
   ASSERT_EQ(1u, CustomGeometryTile::processTileData(roads, tile, opts)->size());
   NativeGeometryComposer plain({tile, nativeTileConversionContract(opts)}, false);
-  plain.append(GeoJSONFeature(roads.front()));
-  EXPECT_EQ(0u, std::move(plain).seal()->features().size());
-  EXPECT_TRUE(CustomGeometryTile::processTileData(roads, tile, opts, false)->empty());
+  for (const auto& road : roads) plain.append(GeoJSONFeature(road));
+  EXPECT_EQ(1u, std::move(plain).seal()->features().size());
+  EXPECT_EQ(1u, CustomGeometryTile::processTileData(roads, tile, opts, false)->size());
+
+  // Crossing profiles still need traffic metadata.
+  FeatureCollection crossing;
+  crossing.emplace_back(line({{0, 0}, {30, 4}, {60, 0}, {88, 0}, {88, 60}}));
+  crossing.back().properties["xr"] = int64_t{7};
+  crossing.back().properties["__automapa_mvt_crossing_profile_vertices"] = int64_t{2};
+  NativeGeometryComposer skipped({tile, nativeTileConversionContract(opts)}, false);
+  skipped.append(GeoJSONFeature(crossing.front()));
+  const auto payload = std::move(skipped).seal();
+  ASSERT_EQ(1u, payload->features().size());
+  EXPECT_EQ(0u, payload->properties(payload->features().front()).count("xt"));
 }
 
 TEST(NativeGeometryComposer, StrictToleranceAndDuplicateVertices)

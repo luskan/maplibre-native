@@ -257,7 +257,8 @@ void NativeGeometryComposer::append(GeoJSONFeature&& feature)
         throw std::invalid_argument("Native composer requires finite geographic coordinates");
       }
     });
-    const double tolerance = inspectRoadMetadata_ && style::retainShortTileLine(feature)
+    // A marked road is neither dropped nor simplified, also when traffic metadata is skipped.
+    const double tolerance = style::retainShortTileLine(feature)
         ? 0.0 : metadata_.conversion.normalizedTolerance(metadata_.tileID.z);
     auto projected = vt::project{tolerance}(feature.geometry);
     mapbox::geometry::for_each_point(projected, [](const auto& point)

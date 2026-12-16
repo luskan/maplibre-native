@@ -89,12 +89,13 @@ CustomGeometryTile::TileFeatureCollectionPtr CustomGeometryTile::processTileData
 CustomGeometryTile::TileFeatureCollectionPtr CustomGeometryTile::processTileData(
     const FeatureCollection& features,
     const CanonicalTileID& tileID,
-    const style::CustomGeometrySource::TileOptions& tileOptions, bool inspectRoadMetadata) {
+    const style::CustomGeometrySource::TileOptions& tileOptions, bool /*inspectRoadMetadata*/) {
     if (features.empty()) {
         return std::make_shared<const TileFeatureCollection>();
     }
 
-    if (inspectRoadMetadata && !tileOptions.wrap && !tileOptions.clip && std::ranges::any_of(features, style::retainShortTileLine)) {
+    // Marked roads are kept as they are with or without traffic metadata, so the flag is checked in every tile.
+    if (!tileOptions.wrap && !tileOptions.clip && std::ranges::any_of(features, style::retainShortTileLine)) {
         const auto spec = style::customTileConversionSpec(tileOptions, tileID.z);
         auto result = std::make_shared<TileFeatureCollection>();
         result->reserve(features.size());
